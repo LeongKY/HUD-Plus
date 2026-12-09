@@ -4,7 +4,7 @@ HUD Plus displays a full-width rev band, gear and driving mode on the factory F1
 
 Factory navigation and Android Auto take priority. In the parked test, Android Auto showed its arrow about five seconds after HUD Plus cleared, and the rev band returned after the route ended with the phone still connected. If the Android Auto guidance log is unavailable, HUD Plus waits for the Android Auto session to end.
 
-See the [F15 Wide HUD Field Guide](docs/F15-Wide-HUD-Field-Guide.md) for the decoded factory junction images, the capture method, and the full-width drawing sequence.
+See the [F15 Wide HUD Field Guide](docs/F15-Wide-HUD-Field-Guide.md) for the decoded factory junction images, instructions for the bundled MOST capture tools, and the full-width drawing sequence.
 
 ## Build and test
 
