@@ -43,8 +43,14 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
           "About opens the project details from the penultimate row")
     check(version.tag == "label" and re.fullmatch(r"V\d+\.\d+\.\d+", version.get("text", "")),
           "the last row is the version label")
-    check(states[300].get("parentId") == "100" and len(states[300].find("components")) >= 3,
-          "the About page has project details and returns to the main menu")
+    about_state = states[300]
+    check(about_state.get("parentId") == "100", "the About page returns to the main menu")
+    check(about_state.find("./properties/property[@id='24'][@value='3']") is not None,
+          "the About page uses the wide iDrive layout")
+    about_rows = [label.get("text", "") for label in about_state.findall("./components/label")]
+    check(about_rows == ["HUD Plus for BMW F15", "For NBT Evo iDrive", "Full-width rev band",
+                         "Gear and driving mode", "Developed by @LeongKY"],
+          "the full About text is split into separate iDrive labels")
     rev_row = states[100].find("components/radiobutton[@id='155']")
     check(rev_row is not None and rev_row.get("text") == "HUD: Rev band", "the rev band option remains")
     check(states[100].find("components/radiobutton[@id='156']") is None, "the obsolete tire screen row is hidden")

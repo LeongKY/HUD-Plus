@@ -8,6 +8,7 @@
 #define MH_GREY 0x8A8A8Au
 #define MH_YELLOW 0xE6C21Eu
 #define MH_RED 0xE8282Au
+#define MH_LIGHT_BLUE 0x66BFFFu
 #define MH_TGREY 0x9A9A9Au
 
 static u32 dig(u32 v, u32 d) /* (v / d) % 10 without the % helper */
@@ -51,23 +52,26 @@ static void draw(struct bmp *b, const struct mhglyph *g, int x, int y, u32 c)
 
 #define NF(f) ((int)(sizeof f / sizeof f[0]))
 
-static void draw_enlarged(struct bmp *b, const struct mhglyph *g, int x, int y, u32 color)
+/* Scale factors are in eighths. */
+static void draw_enlarged(struct bmp *b, const struct mhglyph *g, int x, int y, u32 color, int scale_x, int scale_y)
 {
     int i, j;
     if (!g)
         return;
-    for (j = 0; j < (g->h * 5 + 3) / 4; j++)
-        for (i = 0; i < (g->w * 5 + 3) / 4; i++)
-            blend(b, x + i, y + j, color, g->a[(j * 4 / 5) * g->w + i * 4 / 5]);
+    for (j = 0; j < (g->h * scale_y + 7) / 8; j++)
+        for (i = 0; i < (g->w * scale_x + 7) / 8; i++)
+            blend(b, x + i, y + j, color, g->a[(j * 8 / scale_y) * g->w + i * 8 / scale_x]);
 }
 
 static void draw_tick_label(struct bmp *b, char digit, int x, int y, int larger)
 {
     const struct mhglyph *g = find(mh_lab, NF(mh_lab), digit);
-    if (larger)
-        draw_enlarged(b, g, x, y, MH_WHITE);
-    else
+    if (!larger)
         draw(b, g, x, y, MH_WHITE);
+    else if (digit == '0')
+        draw_enlarged(b, g, x, y, MH_WHITE, 10, 10);
+    else
+        draw_enlarged(b, g, x, y + 2, MH_WHITE, 12, 11);
 }
 
 static int text(struct bmp *b, const struct mhglyph *f, int n, const char *s, int x, int y, int gap, u32 c, int dry)
@@ -100,6 +104,7 @@ static void blend_band(struct bmp *b, int x, int y, u32 color, int alpha, int ex
 static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int part, const struct mh_layout *layout)
 {
     int x, y, shift = rpm >= layout->red_rpm;
+    const int middle_tick_dx = layout->larger_labels ? -2 : 0;
     u32 lit_c = shift ? MH_RED : MH_WHITE;
     bmp_init(b, 250, 116, 0);
     for (y = MH_Y0; y < MH_Y1; y++)
@@ -136,8 +141,8 @@ static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int p
         return;
     draw_tick_label(b, '0', MH_FOOT_X - 12 + layout->zero_dx, MH_FOOT_Y + 5, layout->larger_labels);
     draw_tick_label(b, '2', MH_BEND_X + 2, MH_BAND_Y + 10, layout->larger_labels);
-    draw_tick_label(b, '4', MH_TICK4 - 3, MH_BAND_Y + 10, layout->larger_labels);
-    draw_tick_label(b, '6', MH_TICK6 - 3, MH_BAND_Y + 10, layout->larger_labels);
+    draw_tick_label(b, '4', MH_TICK4 - 3 + middle_tick_dx, MH_BAND_Y + 10, layout->larger_labels);
+    draw_tick_label(b, '6', MH_TICK6 - 3 + middle_tick_dx, MH_BAND_Y + 10, layout->larger_labels);
     draw_tick_label(b, '8', MH_TICK8 - 5, MH_BAND_Y + 10, layout->larger_labels);
     {
         const struct mhglyph *g = find(mh_big, NF(mh_big), gear ? gear : '-');
@@ -148,11 +153,15 @@ static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int p
     }
     if (mode && *mode) {
         if (layout->larger_labels) {
-            x = 94;
+            /* The F15 mode names start with C (Comfort), E (Eco), or S (Sport). */
+            const u32 mode_color = *mode == 'C' ? MH_WHITE : (*mode == 'E' ? MH_LIGHT_BLUE : MH_RED);
+            x = 96;
             for (; *mode; mode++) {
                 const struct mhglyph *g = find(mh_txt, NF(mh_txt), *mode);
                 if (g) {
-                    draw_enlarged(b, g, x, layout->gear_y + 28, MH_RED); /* 42 px gear, 14 px label */
+                    /* Keep the stretched label's baseline aligned with the gear. */
+                    const int y = layout->gear_y + 28 + (g->h * 5 + 3) / 4 - (g->h * 6 + 3) / 4;
+                    draw_enlarged(b, g, x, y, mode_color, 10, 12);
                     x += (g->w * 5 + 3) / 4 + 2;
                 }
             }
@@ -177,7 +186,11 @@ void mh_frame(struct bmp *b, int rpm, char gear, const char *mode)
 static u32 f15_pixel(u32 c)
 {
     const u32 red = (c >> 16) & 255, green = (c >> 8) & 255, blue = c & 255;
-    if (!(c >> 24) || red < 65)
+    if (!(c >> 24))
+        return 0;
+    if (blue >= 65 && blue > red + 26)
+        return 0xff000000u | MH_LIGHT_BLUE;
+    if (red < 65)
         return 0;
     if (red > green + 26 && red > blue + 26)
         return 0xff000000u | (green > red / 2 ? MH_YELLOW : MH_RED);
@@ -187,7 +200,7 @@ static u32 f15_pixel(u32 c)
 void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode)
 {
     enum { art_x = 10, art_y = 10, art_w = 274, art_h = 116 };
-    static const struct mh_layout layout = { 65, 64, 18, 1, 1, 6800, 7500, 160 };
+    static const struct mh_layout layout = { 67, 64, 18, 1, 1, 6800, 7500, 160 };
     static struct bmp m;
     int x, y;
     mh_render(&m, rpm < 0 ? 0 : rpm, gear, mode, 0, &layout);
@@ -198,7 +211,7 @@ void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode)
     bmp_init(b, 286, 150, 0);
     for (y = 0; y < art_h; y++)
         for (x = 0; x < art_w; x++)
-            b->px[(y + art_y) * b->w + x + art_x] = f15_pixel(m.px[(y * m.h / art_h) * m.w + 8 + (x * 234) / art_w]);
+            b->px[(y + art_y) * b->w + x + art_x] = f15_pixel(m.px[y * m.w + 8 + (x * 234) / art_w]);
 }
 
 static void fmt_bar(char *o, int p)

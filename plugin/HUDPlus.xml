@@ -46,7 +46,7 @@
           <checkbox id="153" action="23" model="53" text="Only in SPORT and SPORT+" />
           <radiobutton id="155" action="25" model="55" text="HUD: Rev band" />
           <button id="157" action="24" text="About" />
-          <label id="158" text="V1.0.2">
+          <label id="158" text="V1.0.4">
             <properties><property id="2" value="false" /></properties>
           </label>
         </components>
@@ -63,14 +63,21 @@
         </components>
       </hmiState>
       <hmiState id="300" parentId="100" text="About">
+        <properties><property id="24" value="3" /></properties>
         <components>
-          <label id="301" text="HUD Plus for BMW F15 and NBT Evo">
+          <label id="301" text="HUD Plus for BMW F15">
             <properties><property id="2" value="false" /></properties>
           </label>
-          <label id="302" text="Full-width rev band, gear and driving mode">
+          <label id="302" text="For NBT Evo iDrive">
             <properties><property id="2" value="false" /></properties>
           </label>
-          <label id="303" text="F15 development and testing: @LeongKY">
+          <label id="303" text="Full-width rev band">
+            <properties><property id="2" value="false" /></properties>
+          </label>
+          <label id="304" text="Gear and driving mode">
+            <properties><property id="2" value="false" /></properties>
+          </label>
+          <label id="305" text="Developed by @LeongKY">
             <properties><property id="2" value="false" /></properties>
           </label>
         </components>

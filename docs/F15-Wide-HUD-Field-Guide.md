@@ -127,6 +127,6 @@ When comparing runs, mark whether navigation was active and check whether the ne
 
 ## What is verified and what remains
 
-The factory-surface method, live rev band and navigation handoff were demonstrated on the F15 in earlier HUD Plus builds. The renamed V1.0.2 plugin and standalone installer passed the QNX build and offline deployment checks. They still need a parked F15 test.
+The factory-surface method, live rev band and navigation handoff were demonstrated on the F15 in earlier HUD Plus builds. V1.0.3 was installed and parked testing showed a laggy fade and a single visible About line. V1.0.4 presents the first frame at full brightness and uses separate About rows.
 
 Evidence for this guide came from the F15 handle scan, the parked send-side capture, five decoded factory junction updates from the drive capture, parked visual feedback, and the persistent worker logs. For another car, collect the same evidence before treating a matching model name or an acknowledgement as confirmation.

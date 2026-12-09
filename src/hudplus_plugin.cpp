@@ -658,7 +658,7 @@ void subscribeCar() {
 
 // ---- boot guard and the watcher thread -------------------------------------------------------------------------------
 const long kStableS = 20;  // an iDrive start that lasts this long counts as good
-const long kFirstStartS = 12;
+const long kFirstStartS = 3;
 const long kRetryS = 20;  // a worker that ended is started again after this long (not after it stepped aside)
 
 void *watcher(void *) {

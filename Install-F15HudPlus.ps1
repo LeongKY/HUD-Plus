@@ -137,7 +137,6 @@ case "$operation" in
 Install|Update)
     if [ "$operation" = Update ]; then
         test -n "$current" || { echo 'No existing HUD Plus installation.'; exit 2; }
-        test ! -e "$U" || { echo "An update backup already exists at $U."; exit 2; }
         existing=$(saved_connector "$P/HUDPlus.manifest")
         test -n "$existing" || { echo 'The existing HUD Plus connector is missing.'; exit 2; }
         select_connector "$existing"
@@ -165,17 +164,23 @@ HUDPLUS_MENU
     grep -F "<id>$connector</id>" "$W/assigned.manifest" >/dev/null
     mv "$W/assigned.manifest" "$W/stage/HUDPlus.manifest"
     grep '<name>HUDPlus</name>' "$W/stage/HUDPlus.manifest" >/dev/null
-    grep 'id="158" text="V1.0.2"' "$W/stage/HUDPlus.xml" >/dev/null
+    grep 'id="158" text="V1.0.4"' "$W/stage/HUDPlus.xml" >/dev/null
     chmod 755 "$W/stage" "$W/stage/libHUDPlus.so" "$W/stage/hudplus-worker.so"
     chmod 644 "$W/stage/HUDPlus.manifest" "$W/stage/HUDPlus.xml"
     if [ 'AA_SESSION_PRIORITY' = 1 ]; then : > "$W/stage/aa-session-priority"; fi
     if [ -n "$current" ]; then
+        if [ -e "$U" ]; then
+            saved="$U.previous.$$"
+            test ! -e "$saved"
+            mv "$U" "$saved"
+            echo "Older update backup retained at $saved."
+        fi
         backup=$U
         mv "$current" "$U"
     fi
     mv "$W/stage" "$P"
     backup=
-    echo "HUD Plus V1.0.2 installed at $P."
+    echo "HUD Plus V1.0.4 installed at $P."
     if [ -n "$current" ]; then echo "Previous app saved at $U."; fi
     ;;
 Uninstall)

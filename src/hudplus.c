@@ -3250,16 +3250,18 @@ static const char *f15_sport_mode(const struct sl_car *car)
     }
 }
 
-static int f15_aa_session(void)
+static int f15_aa_session(int *connecting)
 {
     char state[48], *separator = state;
+    *connecting = 0;
     read_small("/dev/shmem/nbt-aad-state", state, sizeof state);
     while (*separator && *separator != ' ')
         separator++;
     if (*separator) {
         const int pid = sl_text_int(separator + 1, 0);
         *separator = 0;
-        if ((streq(state, "connected") || streq(state, "connecting")) && pid > 0 && kill(pid, 0) == 0)
+        *connecting = streq(state, "connecting");
+        if ((streq(state, "connected") || *connecting) && pid > 0 && kill(pid, 0) == 0)
             return pid;
     }
     return 0;
@@ -3352,6 +3354,8 @@ static int f15_aa_guidance(int pid)
 
 static int f15_hud_status(const struct svc_cfg *cfg)
 {
+    static int last_aa_pid;
+    static u32 aa_connected_us;
     char marker[2];
     if (cfg) {
         if (cfg->car.v[4] > 0)
@@ -3359,12 +3363,22 @@ static int f15_hud_status(const struct svc_cfg *cfg)
         if (read_small("/dev/shmem/nbt-aad-kombi-nav.shown", marker, sizeof marker) >= 0)
             return SV_AA;
         {
-            const int pid = f15_aa_session();
+            int connecting;
+            const int pid = f15_aa_session(&connecting);
+            const u32 now = now_us();
+            if (pid != last_aa_pid || connecting) {
+                last_aa_pid = pid;
+                aa_connected_us = now;
+            }
             if (pid > 0) {
-                const int guidance = cfg->aa_session_priority ? -1 : f15_aa_guidance(pid);
+                int guidance;
+                if (cfg->aa_session_priority)
+                    return SV_AA_SESSION;
+                guidance = f15_aa_guidance(pid);
                 if (guidance > 0)
                     return SV_AA_PENDING;
-                if (guidance < 0)
+                /* An idle phone handshake can briefly precede the route log. */
+                if (guidance < 0 && !connecting && now - aa_connected_us >= 2000000u)
                     return SV_AA_SESSION;
             }
         }
@@ -3450,18 +3464,21 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
     }
 
     if (sport) {
+        read_small(SLP_CAR, car_data, sizeof car_data);
+        sl_car_parse(&car, car_data);
         if (g_veh) {
             if (g_f15_gear_raw < 0)
                 dsi_send(g_veh, 0x05, 0x00, 0x228, 1, 0, 0); /* Get gear */
             if (g_f15_mode_raw <= 0)
                 dsi_send(g_veh, 0x05, 0x00, 0xC73, 1, 0, 0); /* Get driving profile */
-            for (i = 0; i < 12 && (g_f15_gear_raw < 0 || g_f15_mode_raw <= 0) && !g_stop; i++) {
+            for (i = 0; i < 12 && !g_stop &&
+                 ((g_f15_gear_raw < 0 && car.v[2] < 0) || (g_f15_mode_raw <= 0 && car.v[0] <= 0)); i++) {
                 g_alive_us = now_us();
                 usleep(50000);
+                read_small(SLP_CAR, car_data, sizeof car_data);
+                sl_car_parse(&car, car_data);
             }
         }
-        read_small(SLP_CAR, car_data, sizeof car_data);
-        sl_car_parse(&car, car_data);
         car_read = now_us();
         rpm = f15_sport_rpm(rpm_step);
         gear = f15_sport_gear(&car);
@@ -5070,8 +5087,9 @@ static const char *f15_hud_wait_reason(int status)
 static int run_f15_hud_plus(void)
 {
     struct svc_cfg cfg;
-    int last_status = SV_READY;
-    const u32 startup_quiet_us = 1000000u, recovery_quiet_us = 5000000u;
+    int last_status = SV_READY, aa_route_seen = 0;
+    const u32 startup_quiet_us = 400000u, unknown_nav_quiet_us = 1000000u, recovery_quiet_us = 5000000u;
+    const u32 aa_resume_quiet_us = 1000000u;
     u32 clear_since, foreign_seen = 0, quiet_us = startup_quiet_us;
     char message[128];
 
@@ -5089,7 +5107,7 @@ static int run_f15_hud_plus(void)
         return 10;
     }
     clear_since = now_us();
-    svc_event("HUD Plus v1.0.2 F15 service started");
+    svc_event("HUD Plus v1.0.4 F15 service started");
     while (!g_stop) {
         int status;
         u32 now = now_us();
@@ -5108,14 +5126,29 @@ static int run_f15_hud_plus(void)
             clear_since = now;
         }
         status = f15_hud_status(&cfg);
+        if (status == SV_AA || status == SV_AA_PENDING)
+            aa_route_seen = 1;
+        else if (status == SV_NAV || status == SV_ROUTE)
+            aa_route_seen = 0;
+        if (status == SV_READY && aa_route_seen) {
+            int connecting;
+            const int pid = f15_aa_session(&connecting);
+            if (cfg.car.v[4] == 0 && pid > 0 && !connecting && f15_aa_guidance(pid) == 0) {
+                quiet_us = aa_resume_quiet_us;
+                svc_event("HUD Plus: Android Auto guidance ended, resuming after a short quiet period");
+            }
+            aa_route_seen = 0;
+        }
         if (status != SV_READY) {
             clear_since = now;
             if (status != SV_AA_SESSION && status != SV_MODE)
                 quiet_us = recovery_quiet_us;
-        } else if (now - clear_since >= quiet_us) {
+        } else if (now - clear_since >= (quiet_us == startup_quiet_us && cfg.car.v[4] < 0 ?
+                                         unknown_nav_quiet_us : quiet_us)) {
             status = run_f15_factory_bitmap(&cfg);
             if (status == SV_STOP || status == SV_OFF)
                 break;
+            aa_route_seen = status == SV_AA || status == SV_AA_PENDING;
             clear_since = now_us();
             quiet_us = recovery_quiet_us;
         }
