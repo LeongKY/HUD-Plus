@@ -20,8 +20,8 @@ Keep the car parked with iDrive on and ENET connected. The scripts use Windows O
 
 | Task | Command | What happens |
 | --- | --- | --- |
-| Fresh install | [Install-F15HudPlus.cmd](Install-F15HudPlus.cmd) | Installs HUD Plus. Stops if another plugin already owns connector 230. |
-| Update HUD Plus | `Install-F15HudPlus.ps1 -Action Update` | Retains settings and logs and saves the previous app for `-Action RestoreUpdate`. |
+| Fresh install | [Install-F15HudPlus.cmd](Install-F15HudPlus.cmd) | Installs HUD Plus using a free iDrive connector from 230 through 239. |
+| Update HUD Plus | `Install-F15HudPlus.ps1 -Action Update` | Retains the connector, settings, and logs and saves the previous app for `-Action RestoreUpdate`. |
 | Uninstall HUD Plus | [Uninstall-F15HudPlus.cmd](Uninstall-F15HudPlus.cmd) | Moves HUD Plus out of the plugin directory. Settings and logs are saved in `/var/opt/hmi/data/ID5/HUDPlusUninstalled`. |
 | Restore after uninstall | `Install-F15HudPlus.ps1 -Action Restore` | Returns the saved HUD Plus installation to iDrive. |
 

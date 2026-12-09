@@ -46,17 +46,51 @@ elif [ -e "$P" ]; then
     exit 2
 fi
 
-check_connector() {
+select_connector() {
+    requested=$1
+    used=' '
     for manifest in "$D"/Plugins/*/*.manifest "$D"/PluginsCoded/*/*.manifest \
         /opt/hmi/ID5/data/ro/Plugins/*/*.manifest /opt/hmi/ID5/data/ro/PluginsCoded/*/*.manifest; do
         [ -f "$manifest" ] || continue
         [ "$manifest" != "$P/HUDPlus.manifest" ] || continue
-        if grep -E '<id>[[:space:]]*230[[:space:]]*</id>' "$manifest" >/dev/null; then
-            echo "Another app uses HUD Plus connector 230: $manifest"
-            echo 'Remove that app before installing or restoring HUD Plus.'
+        for menu in "${manifest%/*}"/*.xml; do
+            [ -f "$menu" ] || continue
+            if grep -E '<pluginApp[[:space:]][^>]*[[:space:]]text="HUD Plus"' "$menu" >/dev/null; then
+                echo "Another HUD Plus menu is installed: $menu"
+                echo 'Remove it before installing or restoring HUD Plus.'
+                exit 2
+            fi
+        done
+        ids=$(sed -n 's/.*<id>[[:space:]]*\([0-9][0-9]*\)[[:space:]]*<\/id>.*/\1/p' "$manifest") || exit 2
+        for id in $ids; do used="$used$id "; done
+    done
+    if [ -n "$requested" ]; then
+        case "$requested" in
+            *[!0-9]*) echo 'The saved HUD Plus connector is invalid.'; exit 2 ;;
+        esac
+        case "$used" in *" $requested "*)
+            echo "Another app uses saved HUD Plus connector $requested."
+            exit 2
+            ;;
+        esac
+        connector=$requested
+    else
+        connector=
+        for candidate in 230 231 232 233 234 235 236 237 238 239; do
+            case "$used" in *" $candidate "*) continue ;; esac
+            connector=$candidate
+            break
+        done
+        if [ -z "$connector" ]; then
+            echo 'No unused HUD Plus connector from 230 through 239.'
             exit 2
         fi
-    done
+    fi
+    echo "Using HUD Plus connector $connector."
+}
+
+saved_connector() {
+    sed -n 's/.*<id>[[:space:]]*\([0-9][0-9]*\)[[:space:]]*<\/id>.*/\1/p' "$1"
 }
 
 restart_idrive() {
@@ -101,12 +135,15 @@ mkdir "$W"
 
 case "$operation" in
 Install|Update)
-    check_connector
     if [ "$operation" = Update ]; then
         test -n "$current" || { echo 'No existing HUD Plus installation.'; exit 2; }
         test ! -e "$U" || { echo "An update backup already exists at $U."; exit 2; }
+        existing=$(saved_connector "$P/HUDPlus.manifest")
+        test -n "$existing" || { echo 'The existing HUD Plus connector is missing.'; exit 2; }
+        select_connector "$existing"
     else
         test -z "$current" || { echo 'HUD Plus is already installed. Use Update.'; exit 2; }
+        select_connector ''
     fi
     /bin/cat > "$W/payload"
     test "$(wc -c < "$W/payload")" -eq PAYLOAD_SIZE
@@ -124,6 +161,9 @@ HUDPLUS_MANIFEST
     /bin/cat > "$W/stage/HUDPlus.xml" <<'HUDPLUS_MENU'
 MENU_XML
 HUDPLUS_MENU
+    sed "s/<id>230<\/id>/<id>$connector<\/id>/" "$W/stage/HUDPlus.manifest" > "$W/assigned.manifest"
+    grep -F "<id>$connector</id>" "$W/assigned.manifest" >/dev/null
+    mv "$W/assigned.manifest" "$W/stage/HUDPlus.manifest"
     grep '<name>HUDPlus</name>' "$W/stage/HUDPlus.manifest" >/dev/null
     grep 'id="158" text="V1.0.2"' "$W/stage/HUDPlus.xml" >/dev/null
     chmod 755 "$W/stage" "$W/stage/libHUDPlus.so" "$W/stage/hudplus-worker.so"
@@ -150,9 +190,11 @@ Uninstall)
     echo "HUD Plus uninstalled. Settings and logs saved at $B."
     ;;
 Restore|RestoreUpdate)
-    check_connector
     if [ "$operation" = RestoreUpdate ]; then source=$U; else source=$B; fi
     test -f "$source/HUDPlus.manifest" || { echo "No HUD Plus backup at $source."; exit 2; }
+    previous=$(saved_connector "$source/HUDPlus.manifest")
+    test -n "$previous" || { echo 'The backup HUD Plus connector is missing.'; exit 2; }
+    select_connector "$previous"
     if [ -n "$current" ]; then
         saved="$D/HUDPlusBeforeRestore.$$"
         test ! -e "$saved"
