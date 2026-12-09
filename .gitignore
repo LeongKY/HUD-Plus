@@ -1,0 +1,9 @@
+/out/
+*.so
+*.o
+*.log
+*.pcap
+*.pcapng
+*.transfer
+*.zip
+/hud-plus-upload-*.bin

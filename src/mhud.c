@@ -1,0 +1,307 @@
+/* SPDX-License-Identifier: MIT */
+#include "mhud.h"
+#include "mhud_data.h"
+#include "sltypes.h"
+
+#define MH_WHITE 0xF4F4F4u
+#define MH_LITEDGE 0xC8C8C8u
+#define MH_GREY 0x8A8A8Au
+#define MH_YELLOW 0xE6C21Eu
+#define MH_RED 0xE8282Au
+#define MH_TGREY 0x9A9A9Au
+
+static u32 dig(u32 v, u32 d) /* (v / d) % 10 without the % helper */
+{
+    u32 q = sl_udiv(v, d);
+    return q - sl_udiv(q, 10u) * 10u;
+}
+
+/* colour rgb at coverage a (0..255) over what is there, on black: the HUD shows black as nothing, so a smooth edge is
+   a darker opaque pixel (NBT_RLE16 has no partial alpha); near-black stays see-through */
+static void blend(struct bmp *b, int x, int y, u32 rgb, int a)
+{
+    u32 o, r, g, bl, k = (u32)a + ((u32)a >> 7);
+    if (a <= 0 || x < 0 || y < 0 || x >= b->w || y >= b->h)
+        return;
+    o = b->px[y * b->w + x];
+    r = (((o >> 16) & 255) * (256 - k) + ((rgb >> 16) & 255) * k) >> 8;
+    g = (((o >> 8) & 255) * (256 - k) + ((rgb >> 8) & 255) * k) >> 8;
+    bl = ((o & 255) * (256 - k) + (rgb & 255) * k) >> 8;
+    b->px[y * b->w + x] = r + g + bl < 24 ? 0 : 0xFF000000u | r << 16 | g << 8 | bl;
+}
+
+static const struct mhglyph *find(const struct mhglyph *f, int n, char c)
+{
+    int i;
+    for (i = 0; i < n; i++)
+        if (f[i].c == c)
+            return &f[i];
+    return 0;
+}
+
+static void draw(struct bmp *b, const struct mhglyph *g, int x, int y, u32 c)
+{
+    int i, j;
+    if (!g)
+        return;
+    for (j = 0; j < g->h; j++)
+        for (i = 0; i < g->w; i++)
+            blend(b, x + i, y + j, c, g->a[j * g->w + i]);
+}
+
+#define NF(f) ((int)(sizeof f / sizeof f[0]))
+
+static void draw_enlarged(struct bmp *b, const struct mhglyph *g, int x, int y, u32 color)
+{
+    int i, j;
+    if (!g)
+        return;
+    for (j = 0; j < (g->h * 5 + 3) / 4; j++)
+        for (i = 0; i < (g->w * 5 + 3) / 4; i++)
+            blend(b, x + i, y + j, color, g->a[(j * 4 / 5) * g->w + i * 4 / 5]);
+}
+
+static void draw_tick_label(struct bmp *b, char digit, int x, int y, int larger)
+{
+    const struct mhglyph *g = find(mh_lab, NF(mh_lab), digit);
+    if (larger)
+        draw_enlarged(b, g, x, y, MH_WHITE);
+    else
+        draw(b, g, x, y, MH_WHITE);
+}
+
+static int text(struct bmp *b, const struct mhglyph *f, int n, const char *s, int x, int y, int gap, u32 c, int dry)
+{
+    int w = 0;
+    for (; *s; s++) {
+        const struct mhglyph *g = find(f, n, *s);
+        if (!g)
+            continue;
+        if (!dry)
+            draw(b, g, x + w, y, c);
+        w += g->w + gap;
+    }
+    return w ? w - gap : 0;
+}
+
+struct mh_layout {
+    int gear_x, gear_y, zero_dx, larger_labels, band_extra;
+    int yellow_rpm, red_rpm, marker_rpm;
+};
+
+static void blend_band(struct bmp *b, int x, int y, u32 color, int alpha, int extra)
+{
+    blend(b, x, y, color, alpha);
+    if (extra)
+        blend(b, x, y - 1, color, alpha);
+}
+
+/* part: 0 everything; 1 all but the lit band (the static layer); 2 the lit band only (the fast layer) */
+static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int part, const struct mh_layout *layout)
+{
+    int x, y, shift = rpm >= layout->red_rpm;
+    u32 lit_c = shift ? MH_RED : MH_WHITE;
+    bmp_init(b, 250, 116, 0);
+    for (y = MH_Y0; y < MH_Y1; y++)
+        for (x = 0; x < 250; x++) {
+            int i = mh_rpm[y - MH_Y0][x], yy = y - MH_Y0;
+            if (i) {
+                int r = (i - 1) * 40, lit = part != 1 && rpm > 0 && r <= rpm;
+                if (part == 2) { /* the fast layer: the lit inside, and the zone stripe where unlit - crisp (half the
+                                    bytes); everything that may overlap the static layer is here, so either layer may
+                                    lie on top (simulation 2026-12-04, SIM_TOP) */
+                    if (lit && mh_in[yy][x] >= 40)
+                        b->px[y * b->w + x] = 0xFF000000u | lit_c;
+                    else if (!lit && r >= layout->yellow_rpm && mh_stripe[yy][x] >= 128)
+                        b->px[y * b->w + x] = 0xFF000000u | (r >= layout->red_rpm ? MH_RED : MH_YELLOW);
+                } else if (part == 1) { /* the static layer: the outline only, never over the fast layer's pixels */
+                    if (mh_in[yy][x] < 40)
+                        blend(b, x, y, MH_GREY, mh_ring[yy][x]);
+                } else if (lit) {
+                    int red = layout->marker_rpm ? r >= layout->red_rpm || rpm - r < layout->marker_rpm : shift;
+                    blend_band(b, x, y, red ? MH_RED : MH_LITEDGE, mh_ring[yy][x], layout->band_extra);
+                    blend_band(b, x, y, red ? MH_RED : MH_WHITE, mh_in[yy][x], layout->band_extra);
+                } else if (part != 2) {
+                    blend_band(b, x, y, MH_GREY, mh_ring[yy][x], layout->band_extra);
+                    if (r >= layout->yellow_rpm)
+                        blend_band(b, x, y, r >= layout->red_rpm ? MH_RED : MH_YELLOW, mh_stripe[yy][x], layout->band_extra);
+                }
+            }
+            if (part != 2) {
+                blend(b, x, y, MH_WHITE, mh_tick[yy][x]);
+                blend(b, x, y, MH_GREY, mh_foot[yy][x]);
+            }
+        }
+    if (part == 2)
+        return;
+    draw_tick_label(b, '0', MH_FOOT_X - 12 + layout->zero_dx, MH_FOOT_Y + 5, layout->larger_labels);
+    draw_tick_label(b, '2', MH_BEND_X + 2, MH_BAND_Y + 10, layout->larger_labels);
+    draw_tick_label(b, '4', MH_TICK4 - 3, MH_BAND_Y + 10, layout->larger_labels);
+    draw_tick_label(b, '6', MH_TICK6 - 3, MH_BAND_Y + 10, layout->larger_labels);
+    draw_tick_label(b, '8', MH_TICK8 - 5, MH_BAND_Y + 10, layout->larger_labels);
+    {
+        const struct mhglyph *g = find(mh_big, NF(mh_big), gear ? gear : '-');
+        if (!g)
+            g = find(mh_big, NF(mh_big), '-');
+        if (g)
+            draw(b, g, layout->gear_x - (g->w >> 1), layout->gear_y, shift ? MH_RED : MH_WHITE);
+    }
+    if (mode && *mode) {
+        if (layout->larger_labels) {
+            x = 94;
+            for (; *mode; mode++) {
+                const struct mhglyph *g = find(mh_txt, NF(mh_txt), *mode);
+                if (g) {
+                    draw_enlarged(b, g, x, layout->gear_y + 28, MH_RED); /* 42 px gear, 14 px label */
+                    x += (g->w * 5 + 3) / 4 + 2;
+                }
+            }
+        } else {
+            text(b, mh_txt, NF(mh_txt), mode, 82, 81, 2, MH_RED, 0);
+        }
+    }
+}
+
+void mh_part(struct bmp *b, int rpm, char gear, const char *mode, int part)
+{
+    static const struct mh_layout layout = { 60, 50, 0, 0, 0, 4000, MH_SHIFT, 0 };
+    mh_render(b, rpm, gear, mode, part, &layout);
+}
+
+void mh_frame(struct bmp *b, int rpm, char gear, const char *mode)
+{
+    mh_part(b, rpm, gear, mode, 0);
+}
+
+/* Reduce antialiasing shades on the F15 so flat colours encode into longer RLE runs. */
+static u32 f15_pixel(u32 c)
+{
+    const u32 red = (c >> 16) & 255, green = (c >> 8) & 255, blue = c & 255;
+    if (!(c >> 24) || red < 65)
+        return 0;
+    if (red > green + 26 && red > blue + 26)
+        return 0xff000000u | (green > red / 2 ? MH_YELLOW : MH_RED);
+    return 0xff000000u | (red >= 175 ? MH_WHITE : MH_GREY);
+}
+
+void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode)
+{
+    enum { art_x = 10, art_y = 10, art_w = 274, art_h = 116 };
+    static const struct mh_layout layout = { 65, 64, 18, 1, 1, 6800, 7500, 160 };
+    static struct bmp m;
+    int x, y;
+    mh_render(&m, rpm < 0 ? 0 : rpm, gear, mode, 0, &layout);
+    /* End the slant above the F15's lower-left projection cutoff. */
+    bmp_rect(&m, 0, MH_FOOT_Y - 4, 31, MH_Y1, 0);
+    bmp_rect(&m, 15, MH_FOOT_Y - 6, 29, MH_FOOT_Y - 4,
+             0xff000000u | (rpm > 0 ? MH_WHITE : MH_LITEDGE));
+    bmp_init(b, 286, 150, 0);
+    for (y = 0; y < art_h; y++)
+        for (x = 0; x < art_w; x++)
+            b->px[(y + art_y) * b->w + x + art_x] = f15_pixel(m.px[(y * m.h / art_h) * m.w + 8 + (x * 234) / art_w]);
+}
+
+static void fmt_bar(char *o, int p)
+{
+    if (p < 0) {
+        o[0] = '-', o[1] = '.', o[2] = '-', o[3] = 0;
+        return;
+    }
+    p += 5;
+    o[0] = (char)('0' + dig((u32)p, 100u));
+    o[1] = '.';
+    o[2] = (char)('0' + dig((u32)p, 10u));
+    o[3] = 0;
+}
+
+static void fmt_temp(char *o, int t)
+{
+    int n = 0;
+    if (t < -100) {
+        o[0] = '-', o[1] = '-', o[2] = 'C', o[3] = 0;
+        return;
+    }
+    if (t < 0)
+        o[n++] = '-', t = -t;
+    if (t >= 100)
+        o[n++] = (char)('0' + dig((u32)t, 100u));
+    if (t >= 10)
+        o[n++] = (char)('0' + dig((u32)t, 10u));
+    o[n++] = (char)('0' + dig((u32)t, 1u));
+    o[n++] = 'C';
+    o[n] = 0;
+}
+
+static void wheel(struct bmp *b, int x0, int y0, u32 c)
+{
+    /* a tyre: 6 x 17, rounded ends (corner pixels at half coverage) */
+    int x, y;
+    for (y = 0; y < 17; y++)
+        for (x = 0; x < 6; x++) {
+            int corner = (y == 0 || y == 16) && (x == 0 || x == 5);
+            blend(b, x0 + x, y0 + y, c, corner ? 90 : 255);
+        }
+}
+
+void mh_tyres(struct bmp *b, const int *pres, const int *temp, int warn)
+{
+    /* the car from above in the middle (x 103..146, y 8..107), a tyre at each corner (white, red when under warn);
+       FL FR level with the front wheels, RL RR with the rear: pressure in bar (big), temperature under it (grey) */
+    static const int wx[4] = { 98, 146, 98, 146 }, wy[4] = { 20, 20, 74, 74 };
+    int x, y, i, cx = 103, cy = 8;
+    bmp_init(b, 250, 116, 0);
+    for (y = 0; y < MH_CAR_H; y++)
+        for (x = 0; x < MH_CAR_W; x++)
+            blend(b, cx + x, cy + y, MH_TGREY, mh_car[y * MH_CAR_W + x]);
+    for (i = 0; i < 4; i++) {
+        int bad = pres[i] >= 0 && pres[i] < warn, w;
+        char s[8];
+        u32 c = bad ? MH_RED : MH_WHITE;
+        wheel(b, wx[i], wy[i], c);
+        fmt_bar(s, pres[i]);
+        w = text(b, mh_mid, NF(mh_mid), s, 0, 0, 2, 0, 1);
+        text(b, mh_mid, NF(mh_mid), s, i & 1 ? 160 : 90 - w, wy[i] - 2, 2, c, 0);
+        fmt_temp(s, temp[i]);
+        w = text(b, mh_lab, NF(mh_lab), s, 0, 0, 1, 0, 1);
+        text(b, mh_lab, NF(mh_lab), s, i & 1 ? 160 : 90 - w, wy[i] + 22, 1, MH_TGREY, 0);
+    }
+}
+
+/* rpm x 100 at (x, y) on the slant (fitted to mh_rpm: 22.23 x - 28.46 y + 1594.8, rms 13 rpm) */
+static int slant_r(int x, int y) { return 2223 * x - 2846 * y + 159480; }
+
+int mh_band_poly(int rpm, int *xy)
+{
+    static const int sl[10] = { 15, 68, 49, 24, 53, 29, 21, 71, 15, 71 }; /* the slant, clockwise on screen */
+    int n = 0, i;
+    if (rpm <= 0)
+        return 0;
+    if (rpm < 2000) { /* the slant cut where r = rpm: keep the side with r <= rpm (Sutherland-Hodgman, one edge) */
+        int lim = rpm * 100;
+        for (i = 0; i < 5; i++) {
+            int ax = sl[2 * i], ay = sl[2 * i + 1], bx = sl[(2 * i + 2) % 10], by = sl[(2 * i + 3) % 10];
+            int ra = slant_r(ax, ay) - lim, rb = slant_r(bx, by) - lim;
+            if (ra <= 0)
+                xy[2 * n] = ax, xy[2 * n + 1] = ay, n++;
+            if ((ra < 0 && rb > 0) || (ra > 0 && rb < 0)) { /* the crossing: a + (b - a) x ra / (ra - rb), rounded */
+                int d = ra - rb;
+                xy[2 * n] = ax + sl_sdiv((bx - ax) * ra * 2 + d, 2 * d);
+                xy[2 * n + 1] = ay + sl_sdiv((by - ay) * ra * 2 + d, 2 * d);
+                n++;
+            }
+        }
+        return n >= 3 ? n : 0;
+    }
+    {
+        int xr = sl_sdiv((rpm - 291) * 100 + 1633, 3267) + 1; /* r = 32.67 x + 291 on the flat part */
+        static const int full[16] = { 15, 68, 49, 24, 52, 23, 0, 23, 0, 29, 53, 29, 21, 71, 15, 71 };
+        if (xr < 53)
+            xr = 53;
+        if (xr > 236)
+            xr = 236;
+        for (i = 0; i < 16; i++)
+            xy[i] = full[i];
+        xy[6] = xy[8] = xr;
+        return 8;
+    }
+}

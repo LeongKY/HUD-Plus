@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HUD Plus settings under My Vehicle. Backend: libHUDPlus.so (src/hudplus_plugin.cpp); ids in
+     src/hudplus_plugin_ids.h, checked by tests/test_plugin.py. Lists without positions, like BoostDeck's and ShiftDeck's
+     sub-menus; radio buttons like st1ng's CarPlay menu. No "Only in manual mode" row: this car reports
+     no gearbox mode to iDrive (driving.gear 5 and driving.shiftIndicator 0 in D, S and M1; nothing on MOST), 2026-11-19. Shift points up to 6,500: above it the car holds
+     revs and cuts power before orange can be acted on (test car, 2026-11-19). -->
+<pluginApps>
+  <pluginApp applicationType="VehicleInformation" applicationWeight="212" text="HUD Plus">
+    <entryButton id="1" action="10">
+      <properties><property id="23" value="2" /></properties>
+    </entryButton>
+    <actions>
+      <hmiAction id="10" target="100" />
+      <raAction id="21" />
+      <hmiAction id="22" target="200" />
+      <raAction id="23" />
+      <hmiAction id="24" target="300" />
+      <raAction id="25" />
+      <raAction id="26" />
+      <raAction id="31" />
+      <raAction id="32" />
+      <raAction id="33" />
+      <raAction id="34" />
+      <raAction id="35" />
+      <raAction id="36" />
+      <raAction id="37" />
+    </actions>
+    <models>
+      <raBoolModel id="51" />
+      <raBoolModel id="53" />
+      <raBoolModel id="55" />
+      <raBoolModel id="56" />
+      <raBoolModel id="61" />
+      <raBoolModel id="62" />
+      <raBoolModel id="63" />
+      <raBoolModel id="64" />
+      <raBoolModel id="65" />
+      <raBoolModel id="66" />
+      <raBoolModel id="67" />
+    </models>
+    <hmiStates>
+      <hmiState id="100" text="HUD Plus">
+        <components>
+          <checkbox id="151" action="21" model="51" text="HUD+ Enable" />
+          <button id="152" action="22" text="Shift point" />
+          <checkbox id="153" action="23" model="53" text="Only in SPORT and SPORT+" />
+          <radiobutton id="155" action="25" model="55" text="HUD: Rev band" />
+          <button id="157" action="24" text="About" />
+          <label id="158" text="V1.0.2">
+            <properties><property id="2" value="false" /></properties>
+          </label>
+        </components>
+      </hmiState>
+      <hmiState id="200" parentId="100" text="Shift point">
+        <components>
+          <radiobutton id="161" action="31" model="61" text="5,000 rpm" />
+          <radiobutton id="162" action="32" model="62" text="5,250 rpm" />
+          <radiobutton id="163" action="33" model="63" text="5,500 rpm" />
+          <radiobutton id="164" action="34" model="64" text="5,750 rpm" />
+          <radiobutton id="165" action="35" model="65" text="6,000 rpm" />
+          <radiobutton id="166" action="36" model="66" text="6,250 rpm" />
+          <radiobutton id="167" action="37" model="67" text="6,500 rpm" />
+        </components>
+      </hmiState>
+      <hmiState id="300" parentId="100" text="About">
+        <components>
+          <label id="301" text="HUD Plus for BMW F15 and NBT Evo">
+            <properties><property id="2" value="false" /></properties>
+          </label>
+          <label id="302" text="Full-width rev band, gear and driving mode">
+            <properties><property id="2" value="false" /></properties>
+          </label>
+          <label id="303" text="F15 development and testing: @LeongKY">
+            <properties><property id="2" value="false" /></properties>
+          </label>
+        </components>
+      </hmiState>
+    </hmiStates>
+  </pluginApp>
+</pluginApps>
