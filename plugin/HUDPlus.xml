@@ -24,6 +24,18 @@
       <raAction id="35" />
       <raAction id="36" />
       <raAction id="37" />
+      <raAction id="38" />
+      <raAction id="39" />
+      <raAction id="40" />
+      <raAction id="41" />
+      <raAction id="42" />
+      <raAction id="43" />
+      <raAction id="44" />
+      <raAction id="45" />
+      <raAction id="46" />
+      <raAction id="47" />
+      <raAction id="48" />
+      <raAction id="49" />
     </actions>
     <models>
       <raBoolModel id="51" />
@@ -37,6 +49,18 @@
       <raBoolModel id="65" />
       <raBoolModel id="66" />
       <raBoolModel id="67" />
+      <raBoolModel id="68" />
+      <raBoolModel id="69" />
+      <raBoolModel id="70" />
+      <raBoolModel id="71" />
+      <raBoolModel id="72" />
+      <raBoolModel id="73" />
+      <raBoolModel id="74" />
+      <raBoolModel id="75" />
+      <raBoolModel id="76" />
+      <raBoolModel id="77" />
+      <raBoolModel id="78" />
+      <raBoolModel id="79" />
     </models>
     <hmiStates>
       <hmiState id="100" text="HUD Plus">
@@ -46,13 +70,25 @@
           <checkbox id="153" action="23" model="53" text="Only in SPORT and SPORT+" />
           <radiobutton id="155" action="25" model="55" text="HUD: Rev band" />
           <button id="157" action="24" text="About" />
-          <label id="158" text="V1.0.4">
+          <label id="158" text="V1.0.5">
             <properties><property id="2" value="false" /></properties>
           </label>
         </components>
       </hmiState>
       <hmiState id="200" parentId="100" text="Shift point">
         <components>
+          <radiobutton id="168" action="38" model="68" text="2,000 rpm" />
+          <radiobutton id="169" action="39" model="69" text="2,250 rpm" />
+          <radiobutton id="170" action="40" model="70" text="2,500 rpm" />
+          <radiobutton id="171" action="41" model="71" text="2,750 rpm" />
+          <radiobutton id="172" action="42" model="72" text="3,000 rpm" />
+          <radiobutton id="173" action="43" model="73" text="3,250 rpm" />
+          <radiobutton id="174" action="44" model="74" text="3,500 rpm" />
+          <radiobutton id="175" action="45" model="75" text="3,750 rpm" />
+          <radiobutton id="176" action="46" model="76" text="4,000 rpm" />
+          <radiobutton id="177" action="47" model="77" text="4,250 rpm" />
+          <radiobutton id="178" action="48" model="78" text="4,500 rpm" />
+          <radiobutton id="179" action="49" model="79" text="4,750 rpm" />
           <radiobutton id="161" action="31" model="61" text="5,000 rpm" />
           <radiobutton id="162" action="32" model="62" text="5,250 rpm" />
           <radiobutton id="163" action="33" model="63" text="5,500 rpm" />

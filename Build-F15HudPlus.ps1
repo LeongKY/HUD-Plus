@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([string]$SdkRoot = 'C:/QNX650')
+param(
+    [string]$SdkRoot = 'C:/QNX650',
+    [switch]$ShiftLightPreview
+)
 
 $ErrorActionPreference = 'Stop'
 $env:QNX_HOST = Join-Path $SdkRoot 'host/win32/x86'
@@ -9,7 +12,8 @@ $gcc = Join-Path $bin 'ntoarmv7-gcc.exe'
 $gxx = Join-Path $bin 'ntoarmv7-g++.exe'
 $ld = Join-Path $bin 'ntoarmv7-ld.exe'
 $nm = Join-Path $bin 'ntoarmv7-nm.exe'
-$build = Join-Path $PSScriptRoot 'out/f15-hud-plus'
+$output = if ($ShiftLightPreview) { 'out/f15-shift-light-preview' } else { 'out/f15-hud-plus' }
+$build = Join-Path $PSScriptRoot $output
 $scratch = Join-Path $build 'intermediate'
 $lib = Join-Path $env:QNX_TARGET 'armle-v7/lib'
 $cpu = @('-march=armv7-a', '-mfloat-abi=soft')
@@ -18,6 +22,7 @@ $flags = $cpu + @(
     '-fvisibility=hidden', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-Wall', '-Wextra', '-Werror',
     '-Wno-missing-field-initializers'
 )
+if ($ShiftLightPreview) { $flags += '-DF15_SHIFT_LIGHT_PREVIEW' }
 $linkFlags = @('-shared', '-z', 'max-page-size=4096', '-z', 'common-page-size=4096', '--hash-style=sysv', '--exclude-libs', 'ALL')
 [void](New-Item -ItemType Directory -Force -Path $scratch)
 
@@ -32,6 +37,10 @@ if ($LASTEXITCODE -or !(Test-Path -LiteralPath $support)) { throw 'QNX libgcc wa
 $worker = Join-Path $build 'hudplus-worker.so'
 & $ld @linkFlags -soname hudplus-worker.so -o $worker @objects $support (Join-Path $lib 'libsocket.so.3') (Join-Path $lib 'libc.so.3')
 if ($LASTEXITCODE) { throw 'HUD Plus worker link failed.' }
+if ($ShiftLightPreview) {
+    Get-FileHash -LiteralPath $worker
+    return
+}
 
 $plugin = Join-Path $build 'libHUDPlus.so'
 $pluginObject = Join-Path $scratch 'hudplus_plugin.o'

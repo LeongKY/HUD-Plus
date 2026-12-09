@@ -237,6 +237,11 @@ int rpmOf(int k) {
   return SLP_RPM_FIRST + k * SLP_RPM_STEP;
 }
 
+int rpmIdOffset(int k) {
+  const int firstOriginal = (SLP_RPM_ORIG_FIRST - SLP_RPM_FIRST) / SLP_RPM_STEP;
+  return (k + SLP_RPM_N - firstOriginal) % SLP_RPM_N;
+}
+
 void loadSettings() {
   g_on = flagGet(SLP_F_ON);
   g_sport = flagGet(SLP_F_SPORT);
@@ -396,7 +401,7 @@ int readScr() {
 
 void showRpm() {
   for (int j = 0; j < SLP_RPM_N; j++)  // the HMI does not switch a plugin's radio buttons itself
-    g_app->updateModel(SLP_MODEL_RPM0 + j, j == g_rpmIdx);
+    g_app->updateModel(SLP_MODEL_RPM0 + rpmIdOffset(j), j == g_rpmIdx);
 }
 
 template <int K>
@@ -703,11 +708,14 @@ void addAction(bmw::PluginApp *self, unsigned id, bool (*stub)(void *, const bmw
 
 bool appOnInit(bmw::PluginApp *self) {
   typedef bool (*Stub)(void *, const bmw::Parcel &);
-  static const Stub rpm[SLP_RPM_N] = { onRpm<0>, onRpm<1>, onRpm<2>, onRpm<3>, onRpm<4>, onRpm<5>, onRpm<6> };
+  static const Stub rpm[SLP_RPM_N] = {
+    onRpm<0>, onRpm<1>, onRpm<2>, onRpm<3>, onRpm<4>, onRpm<5>, onRpm<6>, onRpm<7>, onRpm<8>, onRpm<9>,
+    onRpm<10>, onRpm<11>, onRpm<12>, onRpm<13>, onRpm<14>, onRpm<15>, onRpm<16>, onRpm<17>, onRpm<18>
+  };
   addAction(self, SLP_ACT_ON, onOn);
   addAction(self, SLP_ACT_SPORT, onSport);
   for (int k = 0; k < SLP_RPM_N; k++)
-    addAction(self, SLP_ACT_RPM0 + k, rpm[k]);
+    addAction(self, SLP_ACT_RPM0 + rpmIdOffset(k), rpm[k]);
   addAction(self, SLP_ACT_SCR_REV, onScrRev);
   addAction(self, SLP_ACT_SCR_TYRE, onScrTyre);
   bool ok = self->onInit();  // non-virtual call = the base implementation

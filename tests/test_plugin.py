@@ -89,12 +89,16 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
         check(re.search(r"updateModel\(" + name + r"\b", cpp) is not None, f"hudplus_plugin.cpp updates {name}")
     check(hmi.get(ids["SLP_ACT_POINT"]) == 200, "the Shift point row opens state 200")
 
-    # the radio buttons: model RPM0+k, action RPM0+k, text = the shift point
+    # The options appear in RPM order with the original IDs kept for 5,000–6,500 RPM.
     radios = [c for c in states[200].find("components") if c.tag == "radiobutton"]
     check(len(radios) == ids["SLP_RPM_N"], f"{len(radios)} radio buttons")
+    original_offset = (ids["SLP_RPM_ORIG_FIRST"] - ids["SLP_RPM_FIRST"]) // ids["SLP_RPM_STEP"]
+    check("SLP_ACT_RPM0 + rpmIdOffset(k)" in cpp and "SLP_MODEL_RPM0 + rpmIdOffset(j)" in cpp,
+          "actions and model updates share the shift-point ID mapping")
     for k, c in enumerate(radios):
         rpm = ids["SLP_RPM_FIRST"] + k * ids["SLP_RPM_STEP"]
-        check(int(c.get("action")) == ids["SLP_ACT_RPM0"] + k and int(c.get("model")) == ids["SLP_MODEL_RPM0"] + k,
+        offset = (k - original_offset) % ids["SLP_RPM_N"]
+        check(int(c.get("action")) == ids["SLP_ACT_RPM0"] + offset and int(c.get("model")) == ids["SLP_MODEL_RPM0"] + offset,
               f"radio {k}: action and model")
         check(c.get("text") == f"{rpm:,} rpm", f"radio {k}: text {c.get('text')!r}, want {rpm:,} rpm")
     check(ids["SLP_RPM_FIRST"] <= ids["SLP_RPM_DEFAULT"] < ids["SLP_RPM_FIRST"] + ids["SLP_RPM_N"] * ids["SLP_RPM_STEP"]

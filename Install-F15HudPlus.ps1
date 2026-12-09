@@ -164,7 +164,7 @@ HUDPLUS_MENU
     grep -F "<id>$connector</id>" "$W/assigned.manifest" >/dev/null
     mv "$W/assigned.manifest" "$W/stage/HUDPlus.manifest"
     grep '<name>HUDPlus</name>' "$W/stage/HUDPlus.manifest" >/dev/null
-    grep 'id="158" text="V1.0.4"' "$W/stage/HUDPlus.xml" >/dev/null
+    grep 'id="158" text="V1.0.5"' "$W/stage/HUDPlus.xml" >/dev/null
     chmod 755 "$W/stage" "$W/stage/libHUDPlus.so" "$W/stage/hudplus-worker.so"
     chmod 644 "$W/stage/HUDPlus.manifest" "$W/stage/HUDPlus.xml"
     if [ 'AA_SESSION_PRIORITY' = 1 ]; then : > "$W/stage/aa-session-priority"; fi
@@ -180,7 +180,7 @@ HUDPLUS_MENU
     fi
     mv "$W/stage" "$P"
     backup=
-    echo "HUD Plus V1.0.4 installed at $P."
+    echo "HUD Plus V1.0.5 installed at $P."
     if [ -n "$current" ]; then echo "Previous app saved at $U."; fi
     ;;
 Uninstall)

@@ -214,6 +214,31 @@ void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode)
             b->px[(y + art_y) * b->w + x + art_x] = f15_pixel(m.px[y * m.w + 8 + (x * 234) / art_w]);
 }
 
+/* Draw on the 286 x 150 surface, centred over the flat portion of the rev band. */
+void mh_f15_shift_light(struct bmp *b, int y, int stage)
+{
+    const int centre = 170;
+    const int above_bar = y == MH_F15_SHIFT_LIGHT_TOP;
+    const int height = above_bar ? 10 : 7;
+    const int reach = above_bar ? 84 : 54;
+    const int pitch = above_bar ? 21 : 13;
+    const int segment_width = above_bar ? 19 : 10;
+    const int centre_half_width = above_bar ? 18 : 13;
+    int pair, row;
+    for (pair = 0; pair < 3 && pair < stage; pair++) {
+        const u32 amber = 0xffff911fu;
+        const int outside = reach - pair * pitch;
+        for (row = 0; row < height; row++) {
+            const int left = centre - outside + (height - 1 - row) / 2;
+            const int right = 2 * centre - left;
+            bmp_rect(b, left, y + row, left + segment_width, y + row + 1, amber);
+            bmp_rect(b, right - segment_width, y + row, right, y + row + 1, amber);
+        }
+    }
+    if (stage == 4)
+        bmp_rect(b, centre - centre_half_width, y, centre + centre_half_width, y + height, 0xffff302bu);
+}
+
 static void fmt_bar(char *o, int p)
 {
     if (p < 0) {

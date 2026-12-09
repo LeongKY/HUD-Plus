@@ -10,8 +10,7 @@
 #define SLP_ACT_POINT 22   /* hmiAction -> state 200 ("Shift point") */
 #define SLP_ACT_SPORT 23   /* checkbox "Only in SPORT and SPORT+" */
 #define SLP_ACT_MANUAL 24  /* checkbox "Only in manual mode (M/S)" */
-#define SLP_ACT_RPM0 31    /* radio buttons 31..37: 5,000..6,500 rpm (6,750 and 7,000 went: the car holds revs and
-                              cuts power before orange can be acted on, test car 2026-11-19) */
+#define SLP_ACT_RPM0 31    /* 31..37: 5,000..6,500 rpm; 38..49: 2,000..4,750 rpm */
 #define SLP_ACT_SCR_REV 25  /* radio "HUD: Rev band" (the sport HUD; the tyre screen never) */
 #define SLP_ACT_SCR_TYRE 26 /* legacy screen action retained for older menu files */
 #define SLP_MODEL_SCR_REV 55
@@ -19,9 +18,10 @@
 #define SLP_MODEL_ON 51
 #define SLP_MODEL_SPORT 53
 #define SLP_MODEL_MANUAL 54
-#define SLP_MODEL_RPM0 61  /* 61..67 */
-#define SLP_RPM_N 7
-#define SLP_RPM_FIRST 5000
+#define SLP_MODEL_RPM0 61  /* 61..79 in the same order as the shift-point actions */
+#define SLP_RPM_N 19
+#define SLP_RPM_FIRST 2000
+#define SLP_RPM_ORIG_FIRST 5000
 #define SLP_RPM_STEP 250
 #define SLP_RPM_DEFAULT 5500
 

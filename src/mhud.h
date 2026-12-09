@@ -10,6 +10,8 @@
 #define MH_SHIFT 7200
 void mh_frame(struct bmp *b, int rpm, char gear, const char *mode);
 void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode);
+#define MH_F15_SHIFT_LIGHT_TOP 18
+void mh_f15_shift_light(struct bmp *b, int y, int stage);
 /* part 1: all but the lit band; part 2: the lit band only (two layers: 19 static, 20 the band) */
 void mh_part(struct bmp *b, int rpm, char gear, const char *mode, int part);
 /* pres: bar x 100 (-1 unknown), temp: C (< -100 unknown), FL FR RL RR; warn: bar x 100 under which a tyre is red */

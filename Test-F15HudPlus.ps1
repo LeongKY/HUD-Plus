@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^[a-zA-Z0-9.:-]+$')][string]$HeadUnit = '169.254.199.99',
-    [ValidateRange(60, 900)][int]$Seconds = 360,
+    [ValidateRange(15, 900)][int]$Seconds = 360,
+    [ValidateSet('Above','Below')][string]$ShiftLight,
+    [ValidateRange(2000, 6500)][int]$ShiftRpm,
     [switch]$AASessionPriority,
     [switch]$ReplacePreview
 )
@@ -9,6 +11,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $worker = Join-Path $PSScriptRoot 'out/f15-hud-plus/hudplus-worker.so'
 $run = if ($ReplacePreview) { 'handoff' } else { 'parked' }
+$shiftLightY = 0
+if ($ShiftLight) {
+    & (Join-Path $PSScriptRoot 'Build-F15HudPlus.ps1') -ShiftLightPreview
+    $worker = Join-Path $PSScriptRoot 'out/f15-shift-light-preview/hudplus-worker.so'
+    $run = 'shift-light-' + $ShiftLight.ToLowerInvariant()
+    $shiftLightY = if ($ShiftLight -eq 'Above') { 18 } else { 65 }
+    if (!$PSBoundParameters.ContainsKey('Seconds')) { $Seconds = 32 }
+}
 $log = Join-Path $PSScriptRoot "F15-HUD-Plus-$run.transfer"
 $errors = Join-Path $PSScriptRoot "F15-HUD-Plus-$run-errors.log"
 if (!(Test-Path -LiteralPath $worker)) { throw "HUD Plus worker is missing: $worker" }
@@ -53,12 +63,19 @@ echo ==HUD-PLUS-PREVIEW==
 echo 'Initial Android Auto state:'
 cat /dev/shmem/nbt-aad-state 2>/dev/null || :
 : > "$R/on"
+if [ PREVIEW_LIGHT_ROW -gt 0 ]; then
+    if [ SHIFT_LIGHT_RPM -gt 0 ]; then
+        echo SHIFT_LIGHT_RPM > "$R/shift-rpm"
+    elif [ -r "$P/shift-rpm" ]; then
+        cat "$P/shift-rpm" > "$R/shift-rpm"
+    fi
+fi
 if [ 'AA_SESSION_PRIORITY' = 1 ]; then
     : > "$R/aa-session-priority"
 fi
 export LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib
 export DSI_IP_ADDRESS=160.48.199.254 DSI_APS_PARTITION_NAME=interaction
-SL_MODE=service SL_DIR="$R" SL_FORCE=0 LD_PRELOAD="$R/hudplus-worker.so" /bin/cat </dev/null &
+SL_MODE=service SL_DIR="$R" SL_FORCE=0 SP_F15_SHIFT_LIGHT_Y=PREVIEW_LIGHT_ROW LD_PRELOAD="$R/hudplus-worker.so" /bin/cat </dev/null &
 child=$!
 count=0
 aa_state=
@@ -80,7 +97,8 @@ child=
 '@
 $remote = $remote.Replace('WORKER_SIZE', [string](Get-Item -LiteralPath $worker).Length).
     Replace('PREVIEW_SECONDS', [string]$Seconds).Replace('AA_SESSION_PRIORITY', [string][int]$AASessionPriority.IsPresent).
-    Replace('REPLACE_PREVIEW', [string][int]$ReplacePreview.IsPresent)
+    Replace('REPLACE_PREVIEW', [string][int]$ReplacePreview.IsPresent).
+    Replace('PREVIEW_LIGHT_ROW', [string]$shiftLightY).Replace('SHIFT_LIGHT_RPM', [string]$ShiftRpm)
 $shell = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; esac; exec "$@" /bin/ksh -c ' +
     ("'" + $remote.Replace([string][char]13, '').Replace("'", "'\''") + "'")
 $options = @(
@@ -92,6 +110,10 @@ $options = @(
 )
 Write-Host "Keep the car parked with the HUD enabled. Enter the head unit password."
 Write-Host "The temporary HUD Plus test lasts $Seconds seconds. No plugin files are changed."
+if ($ShiftLight) {
+    $shiftPoint = if ($ShiftRpm) { "$ShiftRpm RPM" } else { 'the iDrive Shift point setting' }
+    Write-Host "Shift-light preview: $ShiftLight the rev bar, using simulated RPM and $shiftPoint."
+}
 $ssh = (Get-Command ssh.exe -CommandType Application).Source
 $argument = '"' + $shell.Replace('"', '\"') + '"'
 $process = Start-Process -FilePath $ssh -ArgumentList ($options + $argument) -NoNewWindow -Wait -PassThru -RedirectStandardInput $worker -RedirectStandardOutput $log -RedirectStandardError $errors

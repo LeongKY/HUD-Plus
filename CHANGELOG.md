@@ -1,0 +1,41 @@
+# HUD Plus changelog
+
+## 1.0.5
+
+- Added the top shift light. Amber segments build inward starting 750 RPM below the selected shift point, and the red centre flashes at and above it.
+- Expanded the iDrive **Shift point** menu to 19 choices from 2,000 to 6,500 RPM in 250 RPM steps. Existing selections are retained.
+- Added temporary above- and below-bar previews using simulated RPM. They read the iDrive shift point by default.
+- Added a shift-light diagnostic summary with the peak RPM, shift point at that peak, and highest stage acknowledged by the cluster.
+- Confirmed the top shift light on the F15 with the live shift point set to 2,000 RPM.
+
+## 1.0.4
+
+- Removed the startup fade so the first HUD frame appears at full brightness.
+- Split the About text into separate rows.
+- Added drive-mode colours. Sport is red, Comfort is white, and Eco Pro is light blue, including each Plus variant.
+- Shortened the recovery wait after Android Auto confirms guidance has ended.
+- Enlarged and lowered the 2, 4, 6 and 8 scale labels. Moved 4 and 6 left and nudged the gear and mode label right.
+- Preserved older update backups when installing another version.
+
+## 1.0.3
+
+- Reduced the initial automatic worker delay from 12 seconds to 3 seconds.
+- Added a staged brightness fade on HUD startup.
+- Added a short grace period during Android Auto connection so an idle handshake could leave the HUD visible. Active guidance retained priority.
+- Made the drive-mode text taller and tried a wide About page with an iDrive rich-text label.
+
+## 1.0.2
+
+- Added the About page and read-only version row to the HUD Plus menu.
+- Added standalone install, update, uninstall and restore scripts. Fresh installs select a free iDrive connector.
+- Shortened the initial quiet period when the HUD was idle.
+- Added the F15 wide HUD field guide, factory capture image and raw MOST capture scripts.
+
+## 1.0.1
+
+- Recovered Android Auto guidance state from the full RAM log and detected fresh idle sessions so the rev band could return while the phone stayed connected.
+- Added persistent bitmap failure diagnostics with RPM, gear, cluster reply and upload timing. A USB stick was optional.
+
+## 1.0.0
+
+- Initial F15 build with a full-width rev band, gear, driving mode, and navigation handoff on the factory HUD.
