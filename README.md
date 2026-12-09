@@ -1,38 +1,38 @@
 # HUD Plus for BMW F15
 
-HUD Plus displays a full-width rev band, gear and driving mode on the factory F15 HUD via NBT Evo. The iDrive menu is **My Vehicle → HUD Plus → HUD+ Enable**.
+HUD Plus adds a full-width rev band, gear and driving mode to the factory BMW F15 windshield HUD on NBT Evo. Open **My Vehicle → HUD Plus → HUD+ Enable**. The menu also has an **About** page and a read-only **V1.0.2** row.
 
-Factory navigation and Android Auto take priority. In the parked test, Android Auto showed its arrow about five seconds after HUD Plus cleared, and the rev band returned after the route ended with the phone still connected. If the Android Auto guidance log is unavailable, HUD Plus waits for the Android Auto session to end.
+Earlier builds were verified on one F15 with 286 × 150 junction surfaces. The renamed V1.0.2 package passed the QNX build and offline deployment checks. It still needs a parked test on the F15. Other clusters may expose different HUD surfaces.
 
-See the [F15 Wide HUD Field Guide](docs/F15-Wide-HUD-Field-Guide.md) for the decoded factory junction images, instructions for the bundled MOST capture tools, and the full-width drawing sequence.
+## Build
 
-## Build and test
-
-On Windows with the QNX 6.5 SDK installed, run:
+Install the QNX 6.5 ARM toolchain on Windows, then run from the repo root:
 
 ```powershell
 .\Build-F15HudPlus.ps1
 ```
 
-Use `-SdkRoot` if the SDK is outside `C:\QNX650`.
+Use `-SdkRoot` if the SDK is outside `C:\QNX650`. The build produces `libHUDPlus.so` and `hudplus-worker.so` in `out/f15-hud-plus`. Framework stubs under `intermediate` are link-time inputs only.
 
-While parked with ENET connected, run `Install-F15HudPlus.cmd` and restart iDrive. This is a fresh installation. The installer stops if another iDrive app already uses connector 230. Enable HUD Plus from My Vehicle after verifying the menu, or leave the switch off and run `Test-F15HudPlus.ps1 -ReplacePreview` for a temporary worker test.
+## Install, update or remove
 
-To remove HUD Plus, untick **HUD+ Enable** while parked, run `Uninstall-F15HudPlus.cmd`, then restart iDrive. The script moves the app outside the plugin folder and saves its settings and logs at `/var/opt/hmi/data/ID5/HUDPlusUninstalled`. Run `Install-F15HudPlus.ps1 -Action Restore` to restore that backup, then restart iDrive.
+Keep the car parked with iDrive on and ENET connected. The scripts use Windows OpenSSH and ask for the head unit's SSH password. Pass `-HeadUnit` if your ENET address differs from the script default.
 
-## v1.0.1 diagnostic worker
+| Task | Command | What happens |
+| --- | --- | --- |
+| Fresh install | [Install-F15HudPlus.cmd](Install-F15HudPlus.cmd) | Installs HUD Plus. Stops if another plugin already owns connector 230. |
+| Update HUD Plus | `Install-F15HudPlus.ps1 -Action Update` | Retains settings and logs and saves the previous app for `-Action RestoreUpdate`. |
+| Uninstall HUD Plus | [Uninstall-F15HudPlus.cmd](Uninstall-F15HudPlus.cmd) | Moves HUD Plus out of the plugin directory. Settings and logs are saved in `/var/opt/hmi/data/ID5/HUDPlusUninstalled`. |
+| Restore after uninstall | `Install-F15HudPlus.ps1 -Action Restore` | Returns the saved HUD Plus installation to iDrive. |
 
-On an existing HUD Plus installation, `Install-F15HudPlus.ps1 -Action TestWorker` swaps only the worker and saves its predecessor. Turn **HUD+ Enable** off before the swap or before `-Action RestoreWorker`, then turn it back on to start the worker.
+Turn **HUD+ Enable** off before updating, uninstalling or restoring an installed copy. Restart iDrive after any menu change, then verify that **HUD Plus** opens before enabling it. For a worker-only test on an existing HUD Plus install, use [Install-F15HudPlusTestWorker.cmd](Install-F15HudPlusTestWorker.cmd) with the switch off. Use `-Action RestoreWorker` to roll back that test.
 
-At startup, HUD Plus reads the existing Android Auto RAM log for the latest route status, even if the status is older than the last 64 KB. It then reads new entries as they arrive.
+## Navigation and diagnostics
 
-The worker records C05 upload failures in iDrive's persistent event log. Each record includes the cluster reply or timeout, RPM, gear, previous displayed RPM and gear, bitmap size, and elapsed time. No USB stick is required. After the drive, reconnect ENET while parked and run `Get-F15HudPlusDriveLog.cmd` to save the log on the laptop.
+Factory guidance and Android Auto take priority. The rev band returns after guidance clears and the HUD is quiet. If the Android Auto route state is unavailable, HUD Plus can wait until the phone session ends.
 
-## V1.0.2 menu and startup
-
-The last two menu rows are **About** and the read-only **V1.0.2** label. The worker uses a one-second quiet period on first startup when navigation is idle. The longer wait remains in effect after active navigation, other HUD traffic, or a failed draw.
-
-To upgrade an existing installation, build the plugin and worker, park with **HUD+ Enable** off, then run `Install-F15HudPlus.ps1 -Action Update` and restart iDrive. The update retains settings and event logs and keeps the previous app for `-Action RestoreUpdate`.
+- **HUD Plus dropouts:** Run [Get-F15HudPlusDriveLog.cmd](Get-F15HudPlusDriveLog.cmd) over ENET after the drive. Failed bitmap updates are written to iDrive's persistent log with the reply or timeout, RPM, gear, and elapsed time. No USB stick is needed.
+- **Factory HUD traffic:** The [F15 Wide HUD Field Guide](docs/F15-Wide-HUD-Field-Guide.md) shows the decoded factory images and explains how to run the bundled [raw MOST capture tools](tools/most-capture/). This capture uses a USB stick and is intended for adapting the feature to another cluster or car.
 
 ## License
 
