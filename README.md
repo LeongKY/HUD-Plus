@@ -1,12 +1,29 @@
-# HUD Plus for BMW F15 and F30
+# HUD Plus
 
-HUD Plus adds selectable styles to the factory windshield HUD on verified BMW F15 and F30 setups with NBT Evo. Open **My Vehicle → HUD Plus → HUD+ Enable**. The menu also has an **About** page and a read-only **V1.0.6** row. See the [car compatibility list](docs/COMPATIBILITY.md) and [changelog](CHANGELOG.md).
+**Rev band and Minimal styles for the factory BMW F15 and F30 windshield HUD on NBT Evo ID6.**
 
-The **Shift Indicator** checkbox controls the top shift light. The **Shift point** menu offers 2,000–6,500 RPM in 250 RPM steps. The light builds inward starting 750 RPM below that setting, then flashes red at the centre when the engine reaches it. When **Night mode** is enabled and the car switches to night mode, the RPM numbers, gear, Comfort and Comfort+ turn orange. Eco Pro and Eco Pro+ stay light blue. Sport and Sport+ stay red.
+[Compatibility](#compatibility) · [Build](#build) · [Install](#install-update-or-remove) · [Diagnostics](#navigation-and-diagnostics) · [Credits](#credits) · [Changelog](CHANGELOG.md)
 
-**HUD Style** offers **Rev band** and **Minimal**. Minimal shows the live gear and drive mode beneath a full-width M-colour line. The choice is saved across restarts. The top shift light and RPM scale are part of Rev band.
+## HUD styles
 
-The F15 and F30 use different HUD surfaces. Choose the matching build and installer for your car. Factory and Android Auto guidance retain priority.
+| Rev band | Minimal |
+| --- | --- |
+| ![Rev band style thumbnail showing the scale, gear 3 and Sport](plugin/images/55001.png) | ![Minimal style thumbnail showing the M-colour line, gear 3 and Sport](plugin/images/55002.png) |
+| Live RPM scale, gear, drive mode, and an optional shift indicator. | Live gear and drive mode below an M-colour line. |
+
+Open **My Vehicle → HUD Plus → HUD+ Enable**, then choose a style under **HUD Style**. iDrive saves the selection across restarts.
+
+- **Shift Indicator** controls the top shift light in Rev band. Choose a shift point from **2,000 to 6,500 RPM** in 250 RPM steps. The segments build inward starting 750 RPM below the selected point, then the centre flashes red when the engine reaches it.
+- **Night mode** follows the car’s day/night setting. At night, the RPM labels, gear, Comfort and Comfort+ turn orange. Eco Pro and Eco Pro+ stay light blue, and Sport and Sport+ stay red.
+
+## Compatibility
+
+| BMW | Factory HUD surfaces | Verification |
+| --- | --- | --- |
+| **X5 F15** | 286 × 150 junction surfaces | Installed and driven on one car. Intermittent Rev band dropouts are under investigation. |
+| **3 Series F30** | 250 × 116 wide surfaces | Both styles verified while parked on one car, including live RPM, shift light, gear, and drive mode. |
+
+Choose the matching worker for your car. The full list describes the cluster requirements, test status, and parked previews. [Car compatibility list](docs/COMPATIBILITY.md)
 
 ## Build
 
@@ -38,7 +55,13 @@ Turn **HUD+ Enable** off before updating, uninstalling or restoring an installed
 Factory guidance and Android Auto take priority. The rev band returns after guidance clears and the HUD is quiet. If the Android Auto route state is unavailable, HUD Plus can wait until the phone session ends.
 
 - **HUD Plus dropouts.** Run [Get-F15HudPlusDriveLog.cmd](scripts/Get-F15HudPlusDriveLog.cmd) over ENET after the drive. Pass `-Vehicle F30` for an F30 log filename. Failed bitmap updates are written to iDrive's persistent log with the reply or timeout, RPM, gear, and elapsed time. No USB stick is needed.
-- **Factory HUD traffic:** The [F15 Wide HUD Field Guide](docs/F15-Wide-HUD-Field-Guide.md) shows the decoded factory images and explains how to run the bundled [raw MOST capture tools](scripts/most-capture/). This capture uses a USB stick and is intended for adapting the feature to another cluster or car.
+- **Factory HUD traffic.** To adapt the layouts to another cluster, use the USB capture and analysis workflow. [F15 wide HUD field guide](docs/F15-Wide-HUD-Field-Guide.md) · [Raw MOST capture tools](scripts/most-capture/)
+
+## Credits
+
+- **NBT AA** and its contributors for the iDrive plugin and car-data integration references, and for the HUDTerminal notes. [Sq00ky/Supra-iDrive6-Android-Auto](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+- **NBT Evo HUD Shift Light** and its contributors for the original factory-HUD shift light and the code this project builds on. [jdog-35/nbtevo-hud-shiftlight](https://github.com/jdog-35/nbtevo-hud-shiftlight)
+- **NBT Evo HUD Sport** and its contributors for the rev band work and F-series HUD experiments. [ronpyvn/nbtevo-hud-sport](https://github.com/ronpyvn/nbtevo-hud-sport)
 
 ## License
 
