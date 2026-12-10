@@ -5,6 +5,9 @@
 - Added the Minimal HUD Style with a full-width M-colour line above the live gear and drive mode. The style choice is saved and updates the HUD while it is running.
 - Added a parked Minimal preview with a sample gear and mode.
 - Confirmed the installed Minimal layout on the F15 windshield.
+- Added a separate F30 build with Rev band and Minimal layouts fitted to the 250 × 116 factory HUD surfaces.
+- F30 Rev band uses a cropped overlay for live RPM and the shift indicator, with separate updates for gear and drive mode. F30 Minimal uses double buffering.
+- Verified both styles on a parked 2016 BMW 330e (F30), including live RPM, shift-light, gear, and drive-mode changes. See the [car compatibility list](docs/COMPATIBILITY.md).
 
 ## 1.0.5
 
