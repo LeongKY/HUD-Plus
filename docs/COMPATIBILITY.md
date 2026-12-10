@@ -1,9 +1,9 @@
 # Car compatibility
 
-| BMW | Head unit and HUD | Verified display | Build command |
-| --- | --- | --- | --- |
-| X5 F15 | NBT Evo ID6 and factory MOST windshield HUD | Installed and driven on one car. Rev band and Minimal use the 286 × 150 factory junction surfaces on handles 21 and 22. Intermittent Rev band bitmap rejects are still under investigation. | `.\scripts\Build-F15HudPlus.ps1` |
-| 3 Series F30 | NBT Evo ID6 and factory MOST windshield HUD | Installed and verified while parked on one car. Rev band and Minimal fit the 250 × 116 surfaces on handles 19 and 20. Live RPM, shift light, gear, and drive-mode changes were checked. A road test is pending. | `.\scripts\Build-F15HudPlus.ps1 -F30HudPlus` |
+| Model year | BMW model | Verification |
+| --- | --- | --- |
+| 2016 | BMW X5 xDrive40e (F15) | Rev band and Minimal installed and tested on the road. Intermittent Rev band dropouts are under investigation. |
+| 2016 | BMW 330e (F30) | Rev band and Minimal installed and verified while parked. Live RPM, shift light, gear, and drive mode were checked. A road test is pending. |
 
 The car model alone doesn’t determine compatibility. The instrument cluster, its coding, and where it sends the navigation graphics can change the available HUD surfaces. Other configurations, including F31 and F80, are unverified for these builds.
 
