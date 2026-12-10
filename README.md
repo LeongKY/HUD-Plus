@@ -18,7 +18,7 @@ Open **My Vehicle → HUD Plus → HUD+ Enable**, then choose a style under **HU
 
 ## Compatibility
 
-Check the cluster requirements, verified layouts, and test status for your car before choosing a worker. [Car compatibility list](docs/COMPATIBILITY.md)
+Check the tested model years and trims before choosing a worker. [Car compatibility list](docs/COMPATIBILITY.md)
 
 ## Build
 
