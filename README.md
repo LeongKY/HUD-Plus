@@ -60,7 +60,6 @@ Factory guidance and Android Auto take priority. The rev band returns after guid
 ## Credits
 
 - **NBT AA** and its contributors for the iDrive plugin and car-data integration references, and for the HUDTerminal notes. [Sq00ky/Supra-iDrive6-Android-Auto](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
-- **NBT Evo HUD Shift Light** and its contributors for the original factory-HUD shift light and the code this project builds on. [jdog-35/nbtevo-hud-shiftlight](https://github.com/jdog-35/nbtevo-hud-shiftlight)
 - **NBT Evo HUD Sport** and its contributors for the rev band work and F-series HUD experiments. [ronpyvn/nbtevo-hud-sport](https://github.com/ronpyvn/nbtevo-hud-sport)
 
 ## License
