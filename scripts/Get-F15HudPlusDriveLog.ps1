@@ -1,8 +1,11 @@
 [CmdletBinding()]
-param([ValidatePattern('^[a-zA-Z0-9.:-]+$')][string]$HeadUnit = '169.254.199.99')
+param(
+    [ValidatePattern('^[a-zA-Z0-9.:-]+$')][string]$HeadUnit = '169.254.199.99',
+    [ValidateSet('F15', 'F30')][string]$Vehicle = 'F15'
+)
 
 $ErrorActionPreference = 'Stop'
-$log = Join-Path (Split-Path -Parent $PSScriptRoot) "F15-HUD-Plus-drive-diagnostic-$(Get-Date -Format yyyyMMdd-HHmmss).log"
+$log = Join-Path (Split-Path -Parent $PSScriptRoot) "$Vehicle-HUD-Plus-drive-diagnostic-$(Get-Date -Format yyyyMMdd-HHmmss).log"
 $remote = @'
 P=/var/opt/hmi/data/ID5/Plugins/HUDPlus
 if [ ! -f "$P/HUDPlus.manifest" ]; then
@@ -34,7 +37,7 @@ $options = @(
 )
 $ssh = (Get-Command ssh.exe -CommandType Application).Source
 $argument = '"' + $shell.Replace('"', '\"') + '"'
-Write-Host 'Enter the head unit password to read the navigation log.'
+Write-Host 'Enter the head unit password to read the HUD Plus logs.'
 $process = Start-Process -FilePath $ssh -ArgumentList ($options + $argument) -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log
 Get-Content -LiteralPath $log
-if ($process.ExitCode) { throw "The navigation log read exited with code $($process.ExitCode)." }
+if ($process.ExitCode) { throw "The HUD Plus log read exited with code $($process.ExitCode)." }

@@ -102,7 +102,8 @@ static void blend_band(struct bmp *b, int x, int y, u32 color, int alpha, int ex
 }
 
 /* part: 0 everything; 1 all but the lit band (the static layer); 2 the lit band only (the fast layer) */
-static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int part, const struct mh_layout *layout, int night)
+static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int part, const struct mh_layout *layout, int night,
+                      int fixed_gear_color)
 {
     int x, y, shift = rpm >= layout->red_rpm;
     const int middle_tick_dx = layout->larger_labels ? -2 : 0;
@@ -151,7 +152,7 @@ static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int p
         if (!g)
             g = find(mh_big, NF(mh_big), '-');
         if (g)
-            draw(b, g, layout->gear_x - (g->w >> 1), layout->gear_y, shift && !night ? MH_RED : text_color);
+            draw(b, g, layout->gear_x - (g->w >> 1), layout->gear_y, shift && !night && !fixed_gear_color ? MH_RED : text_color);
     }
     if (mode && *mode) {
         if (layout->larger_labels) {
@@ -176,7 +177,7 @@ static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int p
 void mh_part(struct bmp *b, int rpm, char gear, const char *mode, int part)
 {
     static const struct mh_layout layout = { 60, 50, 0, 0, 0, 4000, MH_SHIFT, 0 };
-    mh_render(b, rpm, gear, mode, part, &layout, 0);
+    mh_render(b, rpm, gear, mode, part, &layout, 0, 0);
 }
 
 void mh_frame(struct bmp *b, int rpm, char gear, const char *mode)
@@ -204,13 +205,13 @@ static u32 f15_pixel(u32 c, int night)
     return 0xff000000u | (red >= 175 ? MH_WHITE : MH_GREY);
 }
 
-void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode, int night)
+static void mh_wide_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int fixed_gear_color)
 {
     enum { art_x = 10, art_y = 10, art_w = 274, art_h = 116 };
     static const struct mh_layout layout = { 67, 64, 18, 1, 1, 6800, 7500, 160 };
     static struct bmp m;
     int x, y;
-    mh_render(&m, rpm < 0 ? 0 : rpm, gear, mode, 0, &layout, night);
+    mh_render(&m, rpm < 0 ? 0 : rpm, gear, mode, 0, &layout, night, fixed_gear_color);
     /* End the slant above the F15's lower-left projection cutoff. */
     bmp_rect(&m, 0, MH_FOOT_Y - 4, 31, MH_Y1, 0);
     bmp_rect(&m, 15, MH_FOOT_Y - 6, 29, MH_FOOT_Y - 4,
@@ -219,6 +220,11 @@ void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode, int night
     for (y = 0; y < art_h; y++)
         for (x = 0; x < art_w; x++)
             b->px[(y + art_y) * b->w + x + art_x] = f15_pixel(m.px[y * m.w + 8 + (x * 234) / art_w], night);
+}
+
+void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode, int night)
+{
+    mh_wide_frame(b, rpm, gear, mode, night, 0);
 }
 
 void mh_f15_minimal_frame(struct bmp *b, char gear, const char *mode, int night)
@@ -257,6 +263,94 @@ void mh_f15_minimal_frame(struct bmp *b, char gear, const char *mode, int night)
         bmp_rect(b, second + right, y + drop, 268 + right, y + drop + 1, 0xffed3f45u);
     }
 }
+
+#if defined(F30_HUD_LAYOUT_PREVIEW) || defined(F30_HUD_PLUS_WORKER)
+enum { F30_LEFT = 25, F30_TOP = 18, F30_WIDTH = 200, F30_HEIGHT = 93 };
+
+void mh_f30_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int minimal, int shift_stage)
+{
+    static struct bmp source;
+    int x, y;
+
+    if (minimal)
+        mh_f15_minimal_frame(&source, gear, mode, night);
+    else {
+        mh_wide_frame(&source, rpm, gear, mode, night, 1);
+        if (shift_stage)
+            mh_f15_shift_light(&source, MH_F15_SHIFT_LIGHT_TOP, shift_stage);
+    }
+    bmp_init(b, 250, 116, 0);
+    for (y = 0; y < F30_HEIGHT; y++)
+        for (x = 0; x < F30_WIDTH; x++)
+            b->px[(F30_TOP + y) * b->w + F30_LEFT + x] = source.px[(y * 150 / F30_HEIGHT) * 286 + x * 286 / F30_WIDTH];
+}
+
+void mh_f30_crop_composite(const struct bmp *frame, const struct bmp *background, struct bmp *crop, int *left, int *top)
+{
+    int x, y, x0 = frame->w, y0 = frame->h, x1 = -1, y1 = -1;
+    for (y = 0; y < frame->h; y++)
+        for (x = 0; x < frame->w; x++) {
+            const int pos = y * frame->w + x;
+            if (frame->px[pos] == background->px[pos])
+                continue;
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+        }
+    if (x1 < 0) {
+        /* A transparent bitmap replaces the previous overlay when the whole band is unlit. */
+        bmp_init(crop, 4, 4, 0);
+        *left = *top = 0;
+        return;
+    }
+    x0 &= ~3;
+    crop->w = x1 + 1 - x0;
+    crop->h = y1 + 1 - y0;
+    for (y = 0; y < crop->h; y++)
+        for (x = 0; x < crop->w; x++)
+            crop->px[y * crop->w + x] = frame->px[(y + y0) * frame->w + x + x0];
+    *left = x0;
+    *top = y0;
+}
+#endif
+
+#ifdef F30_HUD_LAYOUT_PREVIEW
+void mh_f30_wide_preview(struct bmp *b, int minimal)
+{
+    const int bottom = F30_TOP + F30_HEIGHT;
+    const int right = F30_LEFT + F30_WIDTH;
+    mh_f30_frame(b, 4200, '3', "SPORT", 0, minimal, 0);
+    /* A matching tick at both sides makes projection clipping apparent. */
+    bmp_rect(b, F30_LEFT + 3, bottom - 8, F30_LEFT + 6, bottom - 3, 0xfff4f4f4u);
+    bmp_rect(b, right - 6, bottom - 8, right - 3, bottom - 3, 0xfff4f4f4u);
+}
+
+int mh_f30_overlay_polygon(int rpm, int *xy)
+{
+    const int count = mh_band_poly(rpm, xy);
+    int i;
+    for (i = 0; i < count; i++) {
+        const int x = 10 + (xy[2 * i] - 8) * 274 / 234;
+        const int y = 10 + (xy[2 * i + 1] > 65 ? 65 : xy[2 * i + 1]);
+        xy[2 * i] = F30_LEFT + x * F30_WIDTH / 286;
+        xy[2 * i + 1] = F30_TOP + y * F30_HEIGHT / 150;
+    }
+    return count;
+}
+
+void mh_f30_overlay_bitmap(struct bmp *b, int rpm, int stage)
+{
+    static struct bmp background;
+    int i;
+    if (!background.w)
+        mh_f30_frame(&background, 0, '3', "SPORT", 0, 0, 0);
+    mh_f30_frame(b, rpm, '3', "SPORT", 0, 0, stage);
+    for (i = 0; i < b->w * b->h; i++)
+        if (b->px[i] == background.px[i])
+            b->px[i] = 0;
+}
+#endif
 
 /* Draw on the 286 x 150 surface, centred over the flat portion of the rev band. */
 void mh_f15_shift_light(struct bmp *b, int y, int stage)

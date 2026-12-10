@@ -1,7 +1,11 @@
 [CmdletBinding()]
 param(
     [string]$SdkRoot = 'C:/QNX650',
-    [switch]$ShiftLightPreview
+    [switch]$ShiftLightPreview,
+    [switch]$F30LayoutPreview,
+    [switch]$F30HudPlus,
+    [switch]$RevBandRefreshTest,
+    [switch]$RevBandRecoveryTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,7 +17,15 @@ $gcc = Join-Path $bin 'ntoarmv7-gcc.exe'
 $gxx = Join-Path $bin 'ntoarmv7-g++.exe'
 $ld = Join-Path $bin 'ntoarmv7-ld.exe'
 $nm = Join-Path $bin 'ntoarmv7-nm.exe'
-$output = if ($ShiftLightPreview) { 'out/f15-shift-light-preview' } else { 'out/f15-hud-plus' }
+if (@($ShiftLightPreview, $F30LayoutPreview, $F30HudPlus, $RevBandRefreshTest, $RevBandRecoveryTest).Where({ $_ }).Count -gt 1) {
+    throw 'Choose one build target.'
+}
+$output = if ($RevBandRecoveryTest) { 'out/f15-rev-band-recovery-test' }
+    elseif ($RevBandRefreshTest) { 'out/f15-rev-band-refresh-test' }
+    elseif ($F30LayoutPreview) { 'out/f30-hud-layout-preview' }
+    elseif ($F30HudPlus) { 'out/f30-hud-plus' }
+    elseif ($ShiftLightPreview) { 'out/f15-shift-light-preview' }
+    else { 'out/f15-hud-plus' }
 $build = Join-Path $repoRoot $output
 $scratch = Join-Path $build 'intermediate'
 $lib = Join-Path $env:QNX_TARGET 'armle-v7/lib'
@@ -24,6 +36,10 @@ $flags = $cpu + @(
     '-Wno-missing-field-initializers'
 )
 if ($ShiftLightPreview) { $flags += '-DF15_SHIFT_LIGHT_PREVIEW' }
+if ($F30LayoutPreview) { $flags += '-DF30_HUD_LAYOUT_PREVIEW' }
+if ($F30HudPlus) { $flags += '-DF30_HUD_PLUS_WORKER' }
+if ($RevBandRefreshTest -or $RevBandRecoveryTest) { $flags += '-DF15_REV_BAND_REFRESH_TEST' }
+if ($RevBandRecoveryTest) { $flags += '-DF15_REV_BAND_RECOVERY_TEST' }
 $linkFlags = @('-shared', '-z', 'max-page-size=4096', '-z', 'common-page-size=4096', '--hash-style=sysv', '--exclude-libs', 'ALL')
 [void](New-Item -ItemType Directory -Force -Path $scratch)
 
@@ -38,7 +54,7 @@ if ($LASTEXITCODE -or !(Test-Path -LiteralPath $support)) { throw 'QNX libgcc wa
 $worker = Join-Path $build 'hudplus-worker.so'
 & $ld @linkFlags -soname hudplus-worker.so -o $worker @objects $support (Join-Path $lib 'libsocket.so.3') (Join-Path $lib 'libc.so.3')
 if ($LASTEXITCODE) { throw 'HUD Plus worker link failed.' }
-if ($ShiftLightPreview) {
+if ($ShiftLightPreview -or $F30LayoutPreview -or $RevBandRefreshTest -or $RevBandRecoveryTest) {
     Get-FileHash -LiteralPath $worker
     return
 }

@@ -1527,13 +1527,16 @@ static int run_stages(void)
 
 struct svc_cfg {
     int on, rpm, sport, manual, aa_session_priority, shift_indicator, night, minimal;
+#ifdef F15_REV_BAND_RECOVERY_TEST
+    int rev_suspended;
+#endif
     struct sl_car car;
     struct sl_map map;
 };
 static const char *g_dir;
 
 enum { SV_STOP, SV_OFF, SV_ROUTE, SV_NAV, SV_FOREIGN, SV_LOST, SV_FAIL, SV_RESIZE,
-       SV_AA, SV_AA_PENDING, SV_AA_SESSION, SV_MODE, SV_READY };
+       SV_AA, SV_AA_PENDING, SV_AA_SESSION, SV_MODE, SV_READY, SV_REV_REBUILD, SV_F30_STYLE_CHANGED };
 
 static void svc_log(const char *s)
 {
@@ -3232,6 +3235,38 @@ static int f15_sport_rpm(int step)
     return g_bc_rpm / step * step;
 }
 
+#ifdef F15_REV_BAND_RECOVERY_TEST
+static volatile int g_f15_sampled_rpm = -1;
+static volatile u32 g_f15_sampled_at;
+
+/* Read the MOST RPM feed independently of bitmap uploads. Keep only the newest sample. */
+static void *f15_rpm_sampler(void *unused)
+{
+    (void)unused;
+    while (!g_stop) {
+        g_f15_sampled_rpm = f15_sport_rpm(50);
+        SL_BARRIER();
+        g_f15_sampled_at = now_us();
+        usleep(20000);
+    }
+    return 0;
+}
+#endif
+
+static int f15_display_rpm(const struct svc_cfg *service, int step)
+{
+#ifdef F15_REV_BAND_RECOVERY_TEST
+    if (service) {
+        const u32 sampled_at = g_f15_sampled_at;
+        SL_BARRIER();
+        return sampled_at && now_us() - sampled_at <= 500000u ? g_f15_sampled_rpm : -1;
+    }
+#else
+    (void)service;
+#endif
+    return f15_sport_rpm(step);
+}
+
 static char f15_sport_gear(const struct sl_car *car)
 {
     int raw = g_f15_gear_raw;
@@ -3245,9 +3280,8 @@ static char f15_sport_gear(const struct sl_car *car)
     return gear ? gear : '-';
 }
 
-static const char *f15_sport_mode(const struct sl_car *car)
+static const char *f15_drive_mode_label(int raw)
 {
-    const int raw = g_f15_mode_raw > 0 ? g_f15_mode_raw : car->v[0];
     switch (raw) {
     case 2: case 9: return "COMFORT+";
     case 3: return "COMFORT";
@@ -3257,6 +3291,11 @@ static const char *f15_sport_mode(const struct sl_car *car)
     case 8: return "ECO PRO+";
     default: return "";
     }
+}
+
+static const char *f15_sport_mode(const struct sl_car *car)
+{
+    return f15_drive_mode_label(g_f15_mode_raw > 0 ? g_f15_mode_raw : car->v[0]);
 }
 
 static int f15_aa_session(int *connecting)
@@ -3463,7 +3502,17 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
     const int hide_bar = sport || env_num("SP_F15_NO_BAR", 0, 0, 1);
     const int rpm_step = in_place ? 50 : 100;
     const u32 rpm_interval = in_place ? 90000u : 125000u;
+#ifdef F15_REV_BAND_REFRESH_TEST
+    const u32 rev_band_interval = service ? 110000u : rpm_interval;
+    u32 last_rev_band_reject = 0;
+#else
+    const u32 rev_band_interval = rpm_interval;
+#endif
     const u32 recovery_delay_us = 120000u, recovery_backoff_us = 1000000u;
+#ifdef F15_REV_BAND_RECOVERY_TEST
+    const u32 rev_recovery_limit = 2000000u, rev_probe_interval = 2000000u;
+    u32 rev_recovery_since = 0, rev_probe_at = 0;
+#endif
     const u32 seconds = sport ? env_num("SP_F15_SPORT_SECONDS", 30, 30, 90) : 20;
 #ifdef F15_SHIFT_LIGHT_PREVIEW
     const int minimal_preview = service && env_num("SP_F15_MINIMAL_PREVIEW", 0, 0, 1);
@@ -3539,7 +3588,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
             }
         }
         car_read = now_us();
-        rpm = f15_sport_rpm(rpm_step);
+        rpm = f15_display_rpm(service, rpm_step);
 #ifdef F15_SHIFT_LIGHT_PREVIEW
         if (service && shift_light_y) {
             rpm = f15_preview_rpm(0, service->rpm);
@@ -3551,8 +3600,13 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
         mode = f15_sport_mode(&car);
         if (minimal)
             mh_f15_minimal_frame(&g_bmp, gear, mode, night);
-        else
+        else {
+#ifdef F15_REV_BAND_RECOVERY_TEST
+            if (service && service->rev_suspended)
+                rpm = -1;
+#endif
             mh_f15_frame(&g_bmp, rpm, gear, mode, night);
+        }
         if (service) {
             peak_rpm = rpm;
             shift_at_peak = service->rpm;
@@ -3612,7 +3666,16 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
         out("F15 pattern active for 20 seconds: two left marks, centre tick, one right mark\n");
     if (in_place)
         out("F15 sport refresh: replace bitmap ID 1 in place\n");
+#ifdef F15_REV_BAND_REFRESH_TEST
+    if (service)
+        svc_event("HUD Plus Rev band refresh test: RPM-only minimum 110 ms; 06 07 retries logged every 10 s while failing");
+#endif
     start = updated = shift_flash_since = now_us();
+#ifdef F15_REV_BAND_RECOVERY_TEST
+    rev_probe_at = start;
+    if (service && service->rev_suspended && !minimal)
+        svc_event("HUD Plus rebuilt Rev band with gear and mode; live RPM artwork paused");
+#endif
     highest_light_stage = shift_light_stage;
     hud_remove_all(&clear, 21);
     while (service || now_us() - start < seconds * 1000000u) {
@@ -3625,10 +3688,11 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
         if (f15_hud_status(service) != SV_READY)
             goto done;
         if (sport && !minimal_preview) {
-            int next_rpm = f15_sport_rpm(rpm_step);
+            int next_rpm = f15_display_rpm(service, rpm_step);
             const u32 since_update = g_alive_us - updated;
             const int next_night = service && service->night;
             const int next_minimal = service && service->minimal;
+            int rev_suspended = 0, restore_rev = 0;
             int next_light_stage = shift_light_stage;
             char next_gear;
             const char *next_mode;
@@ -3639,6 +3703,26 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
             }
             next_gear = f15_sport_gear(&car);
             next_mode = f15_sport_mode(&car);
+#ifdef F15_REV_BAND_RECOVERY_TEST
+            if (service && recovery_wait_us && !minimal &&
+                (next_minimal || g_alive_us - rev_recovery_since >= rev_recovery_limit)) {
+                service->rev_suspended = !next_minimal;
+                svc_event(next_minimal ? "HUD Plus cancelled Rev band recovery for Minimal"
+                          : "HUD Plus Rev band 06 07 recovery timed out; rebuilding the HUD frame");
+                result = SV_REV_REBUILD;
+                goto done;
+            }
+            if (service && next_minimal)
+                service->rev_suspended = 0;
+            rev_suspended = service && service->rev_suspended;
+            restore_rev = rev_suspended && !recovery_wait_us && next_rpm >= 0 &&
+                          next_gear == gear && streq(next_mode, mode) && next_night == night &&
+                          g_alive_us - rev_probe_at >= rev_probe_interval;
+            if (restore_rev)
+                rev_probe_at = g_alive_us;
+            else if (rev_suspended)
+                next_rpm = -1;
+#endif
 #ifdef F15_SHIFT_LIGHT_PREVIEW
             if (service && shift_light_y)
                 next_rpm = f15_preview_rpm(g_alive_us - start, service->rpm);
@@ -3659,13 +3743,15 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                 logged_35up = car.v[1];
                 OUTF("F15 profile source: MOST %d, CDS %d, CDS 35up %d -> '%s'\n", logged_most, logged_cds, logged_35up, next_mode);
             }
-            if (recovery_wait_us ? since_update >= recovery_wait_us :
+            if (restore_rev || (recovery_wait_us ? since_update >= recovery_wait_us :
                 next_gear != gear || !streq(next_mode, mode) || next_night != night || next_minimal != minimal ||
-                (!next_minimal && (next_light_stage != shift_light_stage || next_rpm != rpm) && since_update >= rpm_interval)) {
+                (!next_minimal && !rev_suspended && (next_light_stage != shift_light_stage || next_rpm != rpm) &&
+                 since_update >= (next_light_stage != shift_light_stage ? rpm_interval : rev_band_interval)))) {
                 u32 clear_at, upload_at, replied_at;
                 const int most_gear = g_f15_gear_raw;
                 const u16 hidden = visible == 21 ? 22 : 21;
-                const u16 target = recovery_wait_us ? hidden : visible;
+                const int write_hidden = recovery_wait_us || restore_rev;
+                const u16 target = write_hidden ? hidden : visible;
                 updated = g_alive_us;
                 if (next_minimal)
                     mh_f15_minimal_frame(&g_bmp, next_gear, next_mode, next_night);
@@ -3676,10 +3762,16 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                 clear_at = now_us();
                 if (f15_hud_status(service) != SV_READY)
                     goto done;
-                if (recovery_wait_us)
+                if (write_hidden)
                     hud_remove_all(&clear, target);
-                if (recovery_wait_us || !in_place) {
+                if (write_hidden || !in_place) {
                     if (hud_send(&clear, 1000, 0, 0) != HUD_OP_RESULTACK) {
+#ifdef F15_REV_BAND_RECOVERY_TEST
+                        if (restore_rev) {
+                            svc_event("HUD Plus Rev band restore probe could not clear the hidden surface");
+                            continue;
+                        }
+#endif
                         if (!recovery_wait_us)
                             goto done;
                         if (recovery_wait_us != recovery_backoff_us)
@@ -3693,33 +3785,59 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                 }
                 upload_at = now_us();
                 bytes = 0;
-                op = hud_bitmap(target, &g_bmp, recovery_wait_us ? 750 : 5000, &bytes);
+                op = hud_bitmap(target, &g_bmp, write_hidden ? 750 : 5000, &bytes);
                 replied_at = now_us();
                 if (!service)
                     OUTF("F15 sport refresh: rpm %d, gear %c (raw %d), profile '%s', %u bytes, result %d, %u ms through reply (clear %u ms, C05 %u ms, gap %u ms)\n",
                          next_rpm, next_gear, g_f15_gear_raw, next_mode, bytes, op, (replied_at - updated) / 1000u, (upload_at - clear_at) / 1000u,
                          (replied_at - upload_at) / 1000u, since_update / 1000u);
                 if (op != HUD_OP_RESULTACK) {
-                    if (service && recovery_wait_us != recovery_backoff_us)
-                        f15_bitmap_failure(recovery_wait_us ? "hidden refresh" : "refresh", op, bytes, (replied_at - upload_at) / 1000u,
+                    const char *phase = recovery_wait_us ? "hidden refresh" : "refresh";
+                    int log_failure = service && recovery_wait_us != recovery_backoff_us;
+                    int rejected;
+                    SL_BARRIER();
+                    rejected = op == HUD_OP_ERRORACK && g_bitmap_reply_len == 4 &&
+                               g_bitmap_reply[0] == 0 && g_bitmap_reply[1] == target &&
+                               g_bitmap_reply[2] == 0x06 && g_bitmap_reply[3] == 0x07;
+#ifdef F15_REV_BAND_REFRESH_TEST
+                    if (service && !next_minimal) {
+                        phase = recovery_wait_us ? "Rev band hidden refresh" : "Rev band refresh";
+                        if (rejected && (log_failure || replied_at - last_rev_band_reject >= 10000000u)) {
+                            last_rev_band_reject = replied_at;
+                            log_failure = 1;
+                        }
+                    }
+#endif
+#ifdef F15_REV_BAND_RECOVERY_TEST
+                    if (restore_rev) {
+                        if (!rejected || replied_at - last_rev_band_reject >= 10000000u) {
+                            last_rev_band_reject = replied_at;
+                            f15_bitmap_failure("Rev band restore probe", op, bytes, (replied_at - upload_at) / 1000u,
+                                               next_rpm, next_gear, most_gear, car.v[2], rpm, gear);
+                        }
+                        continue;
+                    }
+#endif
+                    if (log_failure)
+                        f15_bitmap_failure(phase, op, bytes, (replied_at - upload_at) / 1000u,
                                            next_rpm, next_gear, most_gear, car.v[2], rpm, gear);
                     /* A rejected visible bitmap does not change which surface is displayed. */
-                    SL_BARRIER();
                     if (recovery_wait_us) {
                         updated = replied_at;
                         recovery_wait_us = recovery_backoff_us;
                         continue;
                     }
-                    if (service && op == HUD_OP_ERRORACK && g_bitmap_reply_len == 4 &&
-                        g_bitmap_reply[0] == 0 && g_bitmap_reply[1] == visible &&
-                        g_bitmap_reply[2] == 0x06 && g_bitmap_reply[3] == 0x07) {
+                    if (service && rejected) {
+#ifdef F15_REV_BAND_RECOVERY_TEST
+                        rev_recovery_since = replied_at;
+#endif
                         updated = replied_at;
                         recovery_wait_us = recovery_delay_us;
                         continue;
                     }
                     goto done;
                 }
-                if (recovery_wait_us) {
+                if (write_hidden) {
                     struct hud_call swap = { HUD_SWITCH_VISIBILITY, 4, { 0, (u8)visible, 0, (u8)target } };
                     char message[96];
                     if (f15_hud_status(service) != SV_READY)
@@ -3732,6 +3850,12 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                     snprintf(message, sizeof message, "HUD Plus C05 refresh recovered by swapping handle %u to %u",
                              (unsigned)visible, (unsigned)target);
                     svc_event(message);
+#ifdef F15_REV_BAND_RECOVERY_TEST
+                    if (restore_rev) {
+                        service->rev_suspended = 0;
+                        svc_event("HUD Plus restored live Rev band RPM artwork");
+                    }
+#endif
                     visible = target;
                     recovery_wait_us = 0;
                     updated = now_us();
@@ -3752,7 +3876,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
 done:
     if (f15_hud_status(service) != SV_READY)
         result = f15_hud_status(service);
-    else if (result != SV_STOP)
+    else if (result != SV_STOP && result != SV_REV_REBUILD)
         result = SV_FAIL;
     if (touched && service) {
         /* Once another client writes, it owns the shared frame and bitmaps. */
@@ -3789,6 +3913,692 @@ done:
     }
     return result;
 }
+
+#if defined(F30_HUD_LAYOUT_PREVIEW) || defined(F30_HUD_PLUS_WORKER)
+static int f30_prepare_wide(const struct svc_cfg *service, int *touched)
+{
+    static const struct hud_call setup[] = {
+        { HUD_SET_VISIBILITY, 3, { 0, 1, 0 } },
+        { HUD_SET_VISIBILITY, 3, { 0, 20, 0 } },
+        { HUD_REMOVE_ALL, 2, { 0, 19 } },
+        { HUD_SET_VISIBILITY, 3, { 0, 16, 1 } },
+        { HUD_SET_VISIBILITY, 3, { 0, 19, 1 } }
+    };
+    u32 w = 0, h = 0, i;
+    int status = f15_hud_status(service);
+    if (status != SV_READY)
+        return status;
+    g_hud_max = 20;
+    if (!hud_measure(16, &w, &h) || w != 250 || h != 116 ||
+        !hud_measure(19, &w, &h) || w != 250 || h != 116) {
+        out("F30 preview or service requires 250 x 116 on frame 16 and picture 19\n");
+        return SV_FAIL;
+    }
+    g_bmp_rle16 = 1;
+    g_bmp_hdr[0] = 0x83;
+    g_bmp_hdr[1] = g_bmp_hdr[2] = 1;
+    g_bmp_hdr[3] = 0;
+    g_bmp_seg = 438;
+    g_bmp_tx = 0;
+    g_bmp_nowait = 1;
+    g_bmp_gap = 20;
+    for (i = 0; i < sizeof setup / sizeof setup[0]; i++) {
+        status = f15_hud_status(service);
+        if (status != SV_READY)
+            return status;
+        *touched = 1;
+        if (hud_send(&setup[i], 1000, 0, 0) != HUD_OP_RESULTACK)
+            return SV_FAIL;
+    }
+    return SV_READY;
+}
+
+static void f30_hide_picture(u16 frame, u16 picture)
+{
+    struct hud_call c;
+    if (g_foreign || route_active())
+        return;
+    hud_vis(&c, frame, 0);
+    hud_send(&c, 1000, 0, 0);
+    hud_vis(&c, picture, 0);
+    hud_send(&c, 1000, 0, 0);
+    hud_remove_all(&c, picture);
+    hud_send(&c, 1000, 0, 0);
+}
+
+static void f30_hide_wide_pair(void)
+{
+    struct hud_call c;
+    f30_hide_picture(16, 19);
+    if (g_foreign || route_active())
+        return;
+    hud_vis(&c, 20, 0);
+    hud_send(&c, 1000, 0, 0);
+    hud_remove_all(&c, 20);
+    hud_send(&c, 1000, 0, 0);
+}
+
+static int f30_upload_composite(const struct bmp *background, u32 *bytes)
+{
+    int op;
+    mh_f30_crop_composite(&g_bmp, background, &g_bmp2, &g_bmp_x, &g_bmp_y);
+    op = hud_bitmap(20, &g_bmp2, 1000, bytes);
+    g_bmp_x = g_bmp_y = 0;
+    return op;
+}
+
+static int f30_upload_background(const struct bmp *background, u32 *bytes)
+{
+    int op;
+    if (!bmp_crop(background, &g_bmp2, &g_bmp_x, &g_bmp_y))
+        return -4;
+    op = hud_bitmap(19, &g_bmp2, 1000, bytes);
+    g_bmp_x = g_bmp_y = 0;
+    return op;
+}
+#endif
+
+#ifdef F30_HUD_PLUS_WORKER
+static int run_f30_rev_overlay(struct svc_cfg *service)
+{
+    static struct bmp background;
+    struct hud_call call;
+    const u32 rpm_interval = 150000u, shift_interval = 90000u, retry_interval = 300000u;
+    u32 w = 0, h = 0, read_at, sent_at, flash_since;
+    int status = f15_hud_status(service), touched = 0, shown = 0, failures = 0;
+    int previous_sample = -1, last_rpm = -1, last_stage = 0, last_night = -1;
+    char last_gear = '-';
+    const char *last_mode = "";
+    unsigned timed_crops = 0;
+
+    if (status != SV_READY)
+        return status;
+    if (!hud_measure(20, &w, &h) || w != 250 || h != 116) {
+        OUTF("HUD Plus F30: overlay handle 20 measured %u x %u; expected 250 x 116\n", w, h);
+        return SV_FAIL;
+    }
+    status = f30_prepare_wide(service, &touched);
+    g_bmp_gap = 4;
+    if (status == SV_READY) {
+        hud_remove_all(&call, 20);
+        if (hud_send(&call, 1000, 0, 0) != HUD_OP_RESULTACK)
+            status = SV_FAIL;
+    }
+    read_at = sent_at = flash_since = now_us();
+    while (status == SV_READY) {
+        const u32 now = now_us();
+        int rpm, stage, redraw_background;
+        char gear;
+        const char *mode;
+
+        g_alive_us = now;
+        if (now - read_at >= 100000u) {
+            svc_read(service);
+            read_at = now;
+        }
+        status = f15_hud_status(service);
+        if (status != SV_READY)
+            break;
+        if (service->minimal) {
+            status = SV_F30_STYLE_CHANGED;
+            break;
+        }
+        rpm = f15_sport_rpm(50);
+        gear = f15_sport_gear(&service->car);
+        mode = f15_sport_mode(&service->car);
+        if (rpm < service->rpm || previous_sample < service->rpm)
+            flash_since = now;
+        previous_sample = rpm;
+        stage = service->shift_indicator ? f15_shift_light_stage(rpm, service->rpm, now - flash_since) : 0;
+        redraw_background = last_gear != gear || !streq(last_mode, mode) || last_night != service->night;
+        if ((failures && now - sent_at >= retry_interval) ||
+            (!failures && (!shown || redraw_background ||
+             (last_stage != stage && now - sent_at >= shift_interval) ||
+             (last_rpm != rpm && now - sent_at >= rpm_interval)))) {
+            u32 started, bytes = 0;
+            int op;
+
+            if (redraw_background) {
+                status = f15_hud_status(service);
+                if (status != SV_READY)
+                    break;
+                mh_f30_frame(&background, 0, gear, mode, service->night, 0, 0);
+                started = now_us();
+                op = f30_upload_background(&background, &bytes);
+                if (op != HUD_OP_RESULTACK) {
+                    f15_bitmap_failure("F30 overlay background", op, bytes, (now_us() - started) / 1000u,
+                                       rpm, gear, g_f15_gear_raw, service->car.v[2], last_rpm, last_gear);
+                    status = SV_FAIL;
+                    break;
+                }
+                last_gear = gear;
+                last_mode = mode;
+                last_night = service->night;
+                OUTF("HUD Plus F30 cropped background on 19, gear %c, mode '%s', %u bytes\n", gear, mode, bytes);
+            }
+            status = f15_hud_status(service);
+            if (status != SV_READY)
+                break;
+            mh_f30_frame(&g_bmp, rpm, gear, mode, service->night, 0, stage);
+            started = now_us();
+            op = f30_upload_composite(&background, &bytes);
+            sent_at = now_us();
+            if (op != HUD_OP_RESULTACK) {
+                f15_bitmap_failure("F30 cropped overlay", op, bytes, (sent_at - started) / 1000u,
+                                   rpm, gear, g_f15_gear_raw, service->car.v[2], last_rpm, last_gear);
+                if (++failures >= 3) {
+                    svc_event("HUD Plus F30: three overlay attempts failed; rebuilding frame 16");
+                    status = SV_FAIL;
+                    break;
+                }
+            } else {
+                if (!shown) {
+                    status = f15_hud_status(service);
+                    if (status != SV_READY)
+                        break;
+                    hud_vis(&call, 20, 1);
+                    if (hud_send(&call, 1000, 0, 0) != HUD_OP_RESULTACK) {
+                        status = SV_FAIL;
+                        break;
+                    }
+                    shown = 1;
+                    svc_event("HUD Plus F30 live Rev band: background 19, cropped overlay 20");
+                }
+                if (timed_crops < 12 || last_stage != stage || failures)
+                    OUTF("HUD Plus F30 overlay at %d RPM, stage %d -> %d: %u bytes, %u ms\n",
+                         rpm, last_stage, stage, bytes, (sent_at - started) / 1000u);
+                timed_crops++;
+                sent_at = started;
+                last_rpm = rpm;
+                last_stage = stage;
+                failures = 0;
+            }
+        }
+        usleep(20000);
+    }
+    if (touched && status != SV_AA && status != SV_FOREIGN && status != SV_ROUTE)
+        f30_hide_wide_pair();
+    return status;
+}
+
+static int run_f30_minimal(struct svc_cfg *service)
+{
+    const u32 retry_interval = 300000u;
+    struct hud_call call;
+    u32 w = 0, h = 0;
+    u16 visible = 19;
+    int touched = 0, status = f15_hud_status(service);
+    int shown = 0, failures = 0;
+    unsigned timed_swaps = 0;
+    int last_night = -1;
+    char last_gear = '-';
+    const char *last_mode = "";
+    u32 read_at = now_us(), sent_at = read_at;
+
+    if (status != SV_READY)
+        return status;
+    if (!hud_measure(20, &w, &h) || w != 250 || h != 116) {
+        OUTF("HUD Plus F30: handle 20 measured %u x %u; expected 250 x 116\n", w, h);
+        return SV_FAIL;
+    }
+    status = f30_prepare_wide(service, &touched);
+    /* Keep the display swap synchronized while reducing idle time between RLE segments. */
+    g_bmp_gap = 4;
+    while (status == SV_READY) {
+        const u32 now = now_us();
+        int controls_changed;
+        char gear;
+        const char *mode;
+
+        g_alive_us = now;
+        if (now - read_at >= 100000u) {
+            svc_read(service);
+            read_at = now;
+        }
+        status = f15_hud_status(service);
+        if (status != SV_READY)
+            break;
+        if (!service->minimal) {
+            status = SV_F30_STYLE_CHANGED;
+            break;
+        }
+        gear = f15_sport_gear(&service->car);
+        mode = f15_sport_mode(&service->car);
+        controls_changed = last_gear != gear || !streq(last_mode, mode) || last_night != service->night;
+        if (failures ? now - sent_at >= retry_interval : !shown || controls_changed) {
+            const u16 target = shown ? (visible == 19 ? 20 : 19) : visible;
+            u32 bytes = 0, started, clear_us = 0;
+            int op;
+            mh_f30_frame(&g_bmp, -1, gear, mode, service->night, 1, 0);
+            status = f15_hud_status(service);
+            if (status != SV_READY)
+                break;
+            if (shown || failures) {
+                const u32 clear_started = now_us();
+                hud_remove_all(&call, target);
+                op = hud_send(&call, 1000, 0, 0);
+                clear_us = now_us() - clear_started;
+                if (op != HUD_OP_RESULTACK) {
+                    OUTF("HUD Plus F30: buffer %u clear failed, result %d\n", target, op);
+                    sent_at = now_us();
+                    if (++failures >= 3) {
+                        svc_event("HUD Plus F30: repeated bitmap clear failures; rebuilding frame 16");
+                        status = SV_FAIL;
+                        break;
+                    }
+                    continue;
+                }
+            }
+            status = f15_hud_status(service);
+            if (status != SV_READY)
+                break;
+            started = now_us();
+            op = hud_bitmap(target, &g_bmp, 1000, &bytes);
+            sent_at = now_us();
+            if (op != HUD_OP_RESULTACK) {
+                f15_bitmap_failure("F30 Minimal", op, bytes, (sent_at - started) / 1000u,
+                                   -1, gear, g_f15_gear_raw, service->car.v[2], -1, last_gear);
+                if (++failures == 3) {
+                    svc_event("HUD Plus F30: three bitmap attempts failed; rebuilding frame 16");
+                    status = SV_FAIL;
+                    break;
+                }
+            } else {
+                if (shown) {
+                    u32 swap_started, swap_done;
+                    status = f15_hud_status(service);
+                    if (status != SV_READY)
+                        break;
+                    hud_switch(&call, visible, target);
+                    swap_started = now_us();
+                    op = hud_send(&call, 1000, 0, 0);
+                    swap_done = now_us();
+                    if (op != HUD_OP_RESULTACK) {
+                        svc_event("HUD Plus F30: bitmap swap unconfirmed; rebuilding frame 16");
+                        status = SV_FAIL;
+                        break;
+                    }
+                    if (controls_changed || failures)
+                        OUTF("HUD Plus F30 swap %u -> %u, gear %c, mode '%s'\n", visible, target, gear, mode);
+                    if (timed_swaps < 16) {
+                        OUTF("HUD Plus F30 Minimal timing %u -> %u: %u bytes, clear %u ms, upload %u ms, swap %u ms\n",
+                             visible, target, bytes, clear_us / 1000u,
+                             (sent_at - started) / 1000u, (swap_done - swap_started) / 1000u);
+                        timed_swaps++;
+                    }
+                    visible = target;
+                }
+                if (!shown || failures)
+                    svc_event("HUD Plus F30 double-buffered Minimal on handles 19/20");
+                shown = 1;
+                failures = 0;
+                last_mode = mode;
+                last_gear = gear;
+                last_night = service->night;
+            }
+        }
+        usleep(20000);
+    }
+    if (touched && status != SV_AA && status != SV_FOREIGN && status != SV_ROUTE)
+        f30_hide_wide_pair();
+    return status;
+}
+#endif
+
+#ifdef F30_HUD_LAYOUT_PREVIEW
+static int f30_preview_hold(u32 seconds)
+{
+    const u32 start = now_us();
+    while ((g_alive_us = now_us()) - start < seconds * 1000000u) {
+        if (f15_hud_status(0) != SV_READY)
+            return 0;
+        usleep(50000);
+    }
+    return 1;
+}
+
+static void run_f30_swap_preview(void)
+{
+    struct svc_cfg cfg;
+    struct hud_call call;
+    u32 w = 0, h = 0, start, changed_at, bytes = 0, swaps = 0, live_swaps = 0;
+    int touched = 0, op, most_mode, cds_mode;
+    u16 visible = 19;
+    const char *shown_mode, *observed_mode;
+
+    svc_read(&cfg);
+    cfg.on = 1;
+    if (cfg.car.v[6] > 0 || f15_hud_status(&cfg) != SV_READY)
+        return;
+    if (!hud_measure(20, &w, &h) || w != 250 || h != 116) {
+        OUTF("F30 swap preview skipped: handle 20 measured %u x %u\n", w, h);
+        return;
+    }
+    if (f30_prepare_wide(&cfg, &touched) != SV_READY)
+        goto done;
+    most_mode = g_f15_mode_raw;
+    cds_mode = cfg.car.v[0];
+    observed_mode = f15_drive_mode_label(cds_mode > 0 ? cds_mode : most_mode);
+    shown_mode = observed_mode;
+    if (!*shown_mode)
+        shown_mode = "COMFORT";
+    mh_f30_frame(&g_bmp, 4200, 'P', shown_mode, cfg.night, 0, 0);
+    op = hud_bitmap(visible, &g_bmp, 3000, &bytes);
+    OUTF("F30 swap baseline: handle 19, %s, %u bytes, result %d\n", shown_mode, bytes, op);
+    if (op != HUD_OP_RESULTACK)
+        goto done;
+    out("F30 swap preview ready for 55 seconds: switch driving modes while parked\n");
+    OUTF("F30 swap mode input: CDS %d, MOST %d\n", cds_mode, most_mode);
+    start = changed_at = now_us();
+    while ((g_alive_us = now_us()) - start < 55000000u) {
+        const u16 hidden = visible == 19 ? 20 : 19;
+        const char *mode, *source = "live";
+        int preview_rpm = 4200;
+        svc_read(&cfg);
+        cfg.on = 1;
+        if (cfg.car.v[6] > 0 || f15_hud_status(&cfg) != SV_READY)
+            break;
+        if (most_mode != g_f15_mode_raw || cds_mode != cfg.car.v[0]) {
+            most_mode = g_f15_mode_raw;
+            cds_mode = cfg.car.v[0];
+            OUTF("F30 swap mode input: CDS %d, MOST %d\n", cds_mode, most_mode);
+        }
+        mode = f15_drive_mode_label(cds_mode > 0 ? cds_mode : most_mode);
+        if (*mode && !streq(mode, observed_mode)) {
+            observed_mode = mode;
+            changed_at = g_alive_us;
+        } else if (!live_swaps && g_alive_us - changed_at >= 10000000u) {
+            mode = streq(shown_mode, "SPORT") ? "COMFORT" : "SPORT";
+            preview_rpm = streq(mode, "SPORT") ? 5200 : 4200;
+            changed_at = g_alive_us;
+            source = "simulated";
+        } else {
+            mode = shown_mode;
+        }
+        if (*mode && !streq(mode, shown_mode)) {
+            hud_remove_all(&call, hidden);
+            op = hud_send(&call, 1000, 0, 0);
+            if (op != HUD_OP_RESULTACK) {
+                OUTF("F30 hidden clear on %u refused: result %d\n", hidden, op);
+                break;
+            }
+            mh_f30_frame(&g_bmp, preview_rpm, 'P', mode, cfg.night, 0, 0);
+            if (f15_hud_status(&cfg) != SV_READY)
+                break;
+            op = hud_bitmap(hidden, &g_bmp, 3000, &bytes);
+            OUTF("F30 hidden upload: handle %u, %s, %u bytes, result %d, error %04x\n",
+                 hidden, mode, bytes, op, op == HUD_OP_RESULTACK ? 0 : bmp_err());
+            if (op != HUD_OP_RESULTACK || f15_hud_status(&cfg) != SV_READY)
+                break;
+            hud_switch(&call, visible, hidden);
+            op = hud_send(&call, 1000, 0, 0);
+            OUTF("F30 swap %u -> %u, %s (%s): result %d\n", visible, hidden, mode, source, op);
+            if (op != HUD_OP_RESULTACK)
+                break;
+            visible = hidden;
+            shown_mode = mode;
+            swaps++;
+            if (streq(source, "live"))
+                live_swaps++;
+        }
+        usleep(100000);
+    }
+done:
+    if (touched && f15_hud_status(&cfg) != SV_AA)
+        f30_hide_wide_pair();
+    OUTF("F30 swap preview finished: %u acknowledged swaps, %u from live mode changes\n", swaps, live_swaps);
+}
+
+static int f30_preview_overlay_bitmap(int rpm, int stage, int clear_between, u32 *bytes)
+{
+    static struct bmp cropped;
+    static struct bmp background;
+    struct hud_call c;
+    int x = 0, y = 0, op;
+
+    if (!clear_between) {
+        if (!background.w)
+            mh_f30_frame(&background, 0, '3', "SPORT", 0, 0, 0);
+        mh_f30_frame(&g_bmp, rpm, '3', "SPORT", 0, 0, stage);
+        return f30_upload_composite(&background, bytes);
+    }
+    mh_f30_overlay_bitmap(&g_bmp, rpm, stage);
+    if (!bmp_crop(&g_bmp, &cropped, &x, &y))
+        return -4;
+    hud_remove_all(&c, 20);
+    op = hud_send(&c, 1000, 0, 0);
+    if (op != HUD_OP_RESULTACK)
+        return op;
+    if (f15_hud_status(0) != SV_READY)
+        return -3;
+    g_bmp_x = x;
+    g_bmp_y = y;
+    op = hud_bitmap(20, &cropped, 3000, bytes);
+    g_bmp_x = g_bmp_y = 0;
+    return op;
+}
+
+static int f30_preview_overlay_vectors(int rpm, int stage, int reset, int *item)
+{
+    struct hud_call c;
+    int xy[16], count, op;
+
+    if (reset) {
+        hud_remove_all(&c, 20);
+        if (hud_send(&c, 0, 0, 0) < 0)
+            return -3;
+        *item = 0;
+        hud_fill(&c, 20, 6);
+        if (hud_send(&c, 0, 0, 0) < 0)
+            return -3;
+    }
+    count = mh_f30_overlay_polygon(rpm, xy);
+    if (!count)
+        return -4;
+    hud_poly(&c, 20, (u16)(*item)++, xy, count);
+    op = hud_send(&c, 800, 0, 0);
+    if (op != HUD_OP_RESULTACK || !stage || !reset)
+        return op;
+
+    hud_fill(&c, 20, 8);
+    if (hud_send(&c, 0, 0, 0) < 0)
+        return -3;
+    if (stage == 4) {
+        hud_rect(&c, 20, (u16)(*item)++, 124, 29, 172, 35);
+    } else {
+        const int gap = 20 - stage * 4;
+        hud_two_bars(&c, 20, (u16)(*item)++, 124, 148 - gap, 148 + gap, 172, 29, 35);
+    }
+    return hud_send(&c, 800, 0, 0);
+}
+
+static void run_f30_overlay_preview(int bitmap_overlay, int clear_between)
+{
+    static const struct { int rpm, stage; } sweep[] = {
+        { 1200, 0 }, { 1900, 0 }, { 2700, 0 }, { 3500, 0 }, { 4300, 0 }, { 5100, 0 },
+        { 5650, 1 }, { 6050, 2 }, { 6350, 3 }, { 6650, 4 }, { 6650, 3 }, { 6650, 4 },
+        { 4400, 0 }, { 2700, 0 }, { 1200, 0 }
+    };
+    struct svc_cfg cfg;
+    struct hud_call c;
+    u32 w = 0, h = 0, bytes = 0, pass, i, sent = 0, refused = 0;
+    u32 fastest = 0xffffffffu, slowest = 0, total = 0;
+    int touched = 0, op, old_rpm = 0, old_stage = 0, item = 0;
+
+    svc_read(&cfg);
+    cfg.on = 1;
+    if (cfg.car.v[6] > 0 || f15_hud_status(&cfg) != SV_READY)
+        return;
+    if (!hud_measure(20, &w, &h) || w != 250 || h != 116) {
+        OUTF("F30 overlay preview skipped: handle 20 measured %u x %u\n", w, h);
+        return;
+    }
+    if (f30_prepare_wide(&cfg, &touched) != SV_READY)
+        goto done;
+    mh_f30_frame(&g_bmp, 0, '3', "SPORT", 0, 0, 0);
+    op = hud_bitmap(19, &g_bmp, 3000, &bytes);
+    OUTF("F30 overlay background: handle 19, gear 3, SPORT, %u bytes, result %d\n", bytes, op);
+    if (op != HUD_OP_RESULTACK || !f30_preview_hold(3))
+        goto done;
+    hud_remove_all(&c, 20);
+    if (hud_send(&c, 1000, 0, 0) != HUD_OP_RESULTACK)
+        goto done;
+    if (!bitmap_overlay) {
+        hud_line_width(&c, 20, 0);
+        if (hud_send(&c, 1000, 0, 0) != HUD_OP_RESULTACK)
+            goto done;
+    }
+    hud_vis(&c, 20, 1);
+    op = hud_send(&c, 1000, 0, 0);
+    OUTF("F30 overlay: show handle 20 alongside 19, result %d\n", op);
+    if (op != HUD_OP_RESULTACK)
+        goto done;
+
+    for (pass = 0; pass < (clear_between ? 4u : 2u); pass++) {
+        for (i = 0; i < sizeof sweep / sizeof sweep[0]; i++) {
+            const int rpm = sweep[i].rpm, stage = sweep[i].stage;
+            const int reset = !item || rpm < old_rpm || stage != old_stage;
+            u32 started, elapsed, overlay_bytes = 0;
+
+            svc_read(&cfg);
+            cfg.on = 1;
+            if (cfg.car.v[6] > 0 || f15_hud_status(&cfg) != SV_READY)
+                goto done;
+            started = now_us();
+            op = bitmap_overlay ? f30_preview_overlay_bitmap(rpm, stage, clear_between, &overlay_bytes) :
+                                  f30_preview_overlay_vectors(rpm, stage, reset, &item);
+            if (op != HUD_OP_RESULTACK) {
+                refused++;
+                OUTF("F30 %s overlay RPM %d, shift stage %d: rejected or unacknowledged, result %d\n",
+                     bitmap_overlay ? "cropped bitmap" : "vector", rpm, stage, op);
+                goto done;
+            }
+            elapsed = (now_us() - started) / 1000u;
+            if (elapsed < fastest)
+                fastest = elapsed;
+            if (elapsed > slowest)
+                slowest = elapsed;
+            total += elapsed;
+            sent++;
+            OUTF("F30 overlay RPM %d, shift stage %d, %s: %u ms through acknowledgement, %u bitmap bytes\n",
+                 rpm, stage, bitmap_overlay ? (clear_between ? "cropped bitmap" : "composited crop without clear") :
+                 (reset ? "clear and draw 20" : "draw 20"), elapsed, overlay_bytes);
+            old_rpm = rpm;
+            old_stage = stage;
+            if (!svc_sleep(180))
+                goto done;
+        }
+    }
+done:
+    if (touched && f15_hud_status(&cfg) != SV_AA)
+        f30_hide_wide_pair();
+    OUTF("F30 overlay preview finished: %u updates, %u unacknowledged, %u/%u/%u ms min/mean/max\n",
+         sent, refused, sent ? fastest : 0, sent ? total / sent : 0, slowest);
+}
+
+static void run_f30_background_preview(void)
+{
+    static struct bmp background;
+    static const struct { char gear; const char *mode; } phases[] = {
+        { 'P', "COMFORT" }, { '3', "SPORT" }, { 'N', "ECO PRO" }, { 'P', "COMFORT" }
+    };
+    struct svc_cfg cfg;
+    struct hud_call call;
+    u32 w = 0, h = 0, i, bytes = 0;
+    int touched = 0, op;
+
+    svc_read(&cfg);
+    cfg.on = 1;
+    if (cfg.car.v[6] > 0 || f15_hud_status(&cfg) != SV_READY)
+        return;
+    if (!hud_measure(20, &w, &h) || w != 250 || h != 116)
+        return;
+    if (f30_prepare_wide(&cfg, &touched) != SV_READY)
+        goto done;
+    hud_remove_all(&call, 20);
+    if (hud_send(&call, 1000, 0, 0) != HUD_OP_RESULTACK)
+        goto done;
+    for (i = 0; i < sizeof phases / sizeof phases[0]; i++) {
+        if (f15_hud_status(&cfg) != SV_READY)
+            break;
+        mh_f30_frame(&background, 0, phases[i].gear, phases[i].mode, 0, 0, 0);
+        op = f30_upload_background(&background, &bytes);
+        OUTF("F30 no-clear background on 19: gear %c, %s, %u bytes, result %d\n",
+             phases[i].gear, phases[i].mode, bytes, op);
+        if (op != HUD_OP_RESULTACK)
+            break;
+        if (i == 0) {
+            mh_f30_frame(&g_bmp, 4200, phases[i].gear, phases[i].mode, 0, 0, 0);
+            op = f30_upload_composite(&background, &bytes);
+            if (op != HUD_OP_RESULTACK)
+                break;
+            hud_vis(&call, 20, 1);
+            if (hud_send(&call, 1000, 0, 0) != HUD_OP_RESULTACK)
+                break;
+        }
+        if (!f30_preview_hold(5))
+            break;
+        svc_read(&cfg);
+        cfg.on = 1;
+        if (cfg.car.v[6] > 0)
+            break;
+    }
+done:
+    g_bmp_x = g_bmp_y = 0;
+    if (touched && f15_hud_status(&cfg) != SV_AA)
+        f30_hide_wide_pair();
+    OUTF("F30 no-clear background preview finished\n");
+}
+
+static void run_f30_preview(u8 white, u8 orange)
+{
+    struct hud_call clear;
+    static struct sp_hud compact;
+    u32 w = 0, h = 0, bytes = 0;
+    int layout, op, touched = 0;
+
+    if (f30_prepare_wide(0, &touched) == SV_READY) {
+        for (layout = 0; layout < 2 && f15_hud_status(0) == SV_READY; layout++) {
+            if (layout) {
+                hud_remove_all(&clear, 19);
+                if (hud_send(&clear, 1000, 0, 0) != HUD_OP_RESULTACK)
+                    break;
+            }
+            mh_f30_wide_preview(&g_bmp, layout);
+            op = hud_bitmap(19, &g_bmp, 3000, &bytes);
+            OUTF("F30 phase %d: wide %s, handle 19, 250 x 116, %u bytes, result %d, error %04x\n",
+                 layout + 1, layout ? "Minimal" : "Rev band", bytes, op,
+                 op == HUD_OP_RESULTACK ? 0 : bmp_err());
+            if (op == HUD_OP_RESULTACK && !f30_preview_hold(14))
+                break;
+        }
+    }
+    if (touched)
+        f30_hide_picture(16, 19);
+    if (f15_hud_status(0) != SV_READY)
+        return;
+    w = h = 0;
+    if (!hud_measure(5, &w, &h) || w != 126 || h != 77) {
+        OUTF("F30 compact preview skipped: handle 5 measured %u x %u\n", w, h);
+        return;
+    }
+    if (f15_hud_status(0) != SV_READY)
+        return;
+    if (clear_hud() != 0)
+        return;
+    sp_layout(6);
+    sp_init(&compact, 0, 0, 126, 77, white, orange, 7);
+    sp_full(&compact, 5, 4200, '3', "SPORT");
+    hud_switch(&compact.c[compact.n++], 6, 5);
+    hud_vis(&compact.c[compact.n++], 1, 1);
+    op = hud_seq(compact.c, compact.n, "F30 compact Rev band");
+    OUTF("F30 phase 3: compact Rev band, handle 5, 126 x 77, sequence result %d\n", op);
+    if (op == 0)
+        f30_preview_hold(14);
+    f30_hide_picture(1, 5);
+    out("F30 preview finished\n");
+}
+#endif
 
 /* SL_MODE=sport: the sport HUD by hand (SSH), as long as SL_SECONDS or until Enter / Ctrl-C */
 static int run_sport(int factory_bitmap)
@@ -3855,6 +4665,21 @@ static int run_sport(int factory_bitmap)
         dsi_stop();
         return 1;
     }
+#ifdef F30_HUD_LAYOUT_PREVIEW
+    if (env_num("SP_F30_PREVIEW", 0, 0, 6)) {
+        const u32 preview = env_num("SP_F30_PREVIEW", 0, 0, 6);
+        if (preview == 6)
+            run_f30_background_preview();
+        else if (preview >= 3)
+            run_f30_overlay_preview(preview >= 4, preview != 5);
+        else if (preview == 2)
+            run_f30_swap_preview();
+        else
+            run_f30_preview((u8)white, (u8)c_day);
+        dsi_stop();
+        return 0;
+    }
+#endif
     if (env_num("SP_SCAN", 0, 0, 1)) { /* read-only: ImageGetSize (C04) of handles 1..64 on 82/00 and 82/02 */
         static const u8 insts[2] = { 0x00, 0x02 };
         u32 ii, h, form, i, seen = 0;
@@ -5249,6 +6074,9 @@ static int run_f15_hud_plus(void)
 {
     struct svc_cfg cfg;
     int last_status = SV_READY, aa_route_seen = 0;
+#ifdef F15_REV_BAND_RECOVERY_TEST
+    int failed_rev_rebuilds = 0;
+#endif
     const u32 startup_quiet_us = 400000u, unknown_nav_quiet_us = 1000000u, recovery_quiet_us = 5000000u;
     const u32 aa_resume_quiet_us = 1000000u;
     u32 clear_since, foreign_seen = 0, quiet_us = startup_quiet_us;
@@ -5258,6 +6086,9 @@ static int run_f15_hud_plus(void)
     if (!svc_claim())
         return 0;
     svc_read(&cfg);
+#ifdef F15_REV_BAND_RECOVERY_TEST
+    cfg.rev_suspended = 0;
+#endif
     if (!cfg.on) {
         unlink(SLP_PID);
         return 0;
@@ -5267,8 +6098,24 @@ static int run_f15_hud_plus(void)
         unlink(SLP_PID);
         return 10;
     }
+#ifdef F15_REV_BAND_RECOVERY_TEST
+    {
+        int sampler;
+        if (pthread_create(&sampler, 0, f15_rpm_sampler, 0) != 0) {
+            svc_event("HUD Plus could not start independent RPM sampling");
+            dsi_stop();
+            unlink(SLP_PID);
+            return 10;
+        }
+        svc_event("HUD Plus Rev band recovery test: independent RPM sampling, 2 s recovery deadline");
+    }
+#endif
     clear_since = now_us();
+#ifdef F30_HUD_PLUS_WORKER
+    svc_event("HUD Plus v1.0.6 F30 service started");
+#else
     svc_event("HUD Plus v1.0.6 F15 service started");
+#endif
     while (!g_stop) {
         int status;
         u32 now = now_us();
@@ -5306,12 +6153,38 @@ static int run_f15_hud_plus(void)
                 quiet_us = recovery_quiet_us;
         } else if (now - clear_since >= (quiet_us == startup_quiet_us && cfg.car.v[4] < 0 ?
                                          unknown_nav_quiet_us : quiet_us)) {
+#ifdef F30_HUD_PLUS_WORKER
+            status = cfg.minimal ? run_f30_minimal(&cfg) : run_f30_rev_overlay(&cfg);
+#else
             status = run_f15_factory_bitmap(&cfg);
+#endif
             if (status == SV_STOP || status == SV_OFF)
                 break;
             aa_route_seen = status == SV_AA || status == SV_AA_PENDING;
             clear_since = now_us();
             quiet_us = recovery_quiet_us;
+#ifdef F30_HUD_PLUS_WORKER
+            if (status == SV_F30_STYLE_CHANGED) {
+                quiet_us = startup_quiet_us;
+                continue;
+            }
+#endif
+#ifdef F15_REV_BAND_RECOVERY_TEST
+            if (status == SV_REV_REBUILD) {
+                failed_rev_rebuilds = 0;
+                quiet_us = startup_quiet_us;
+                continue;
+            }
+            if (status == SV_FAIL && cfg.rev_suspended && !cfg.minimal) {
+                if (++failed_rev_rebuilds >= 2) {
+                    svc_event("HUD Plus Rev band rebuild failed twice; exiting this worker for the iDrive plugin to restart it");
+                    break;
+                }
+                quiet_us = startup_quiet_us;
+            } else {
+                failed_rev_rebuilds = 0;
+            }
+#endif
         }
         if (status != last_status) {
             if (status != SV_READY) {
@@ -5720,10 +6593,17 @@ __attribute__((constructor)) static void hudplus_main(void)
     }
 #endif
 #ifdef F15_HUD_PLUS_WORKER
+#ifdef F30_HUD_LAYOUT_PREVIEW
+    if (!streq(mode, "sport") || !env_num("SP_F30_PREVIEW", 0, 0, 6)) {
+        out("F30 preview worker requires SL_MODE=sport and SP_F30_PREVIEW=1 through 6\n");
+        _exit(2);
+    }
+#else
     if (!streq(mode, "service")) {
         out("HUD Plus F15 worker: refusing to start without SL_MODE=service\n");
         _exit(2);
     }
+#endif
 #endif
     g_t0 = now_us();
     g_alive_us = g_t0;
