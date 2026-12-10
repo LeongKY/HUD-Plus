@@ -33,7 +33,7 @@ The first command builds the F15 into `out/f15-hud-plus`. The second builds the 
 
 ## Install, update or remove
 
-> **Disclaimer.** Use HUD Plus at your own risk. Install, configure, update, and test it only while parked. HUD Plus is provided as is, without warranty. [Full disclaimer](docs/DISCLAIMER.md)
+> **Disclaimer.** Use HUD Plus at your own risk. Install, configure, update, and test it only while parked. HUD Plus comes without warranty. To the extent permitted by law, contributors are not liable for vehicle or software damage. [Full disclaimer](docs/DISCLAIMER.md)
 
 Keep the car parked with iDrive on and ENET connected. The scripts use Windows OpenSSH and ask for the head unit's SSH password. Pass `-HeadUnit` if your ENET address differs from the script default.
 
