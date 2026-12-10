@@ -1,5 +1,9 @@
 # HUD Plus changelog
 
+## Unreleased
+
+- Recover from a C05 bitmap slot rejection by preparing fresh vehicle data on the hidden junction surface and swapping after the upload is acknowledged. If the hidden upload fails, keep the last good frame visible and retry after a delay. Navigation retains priority.
+
 ## 1.0.5
 
 - Added the top shift light. Amber segments build inward starting 750 RPM below the selected shift point, and the red centre flashes at and above it.

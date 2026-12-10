@@ -3454,6 +3454,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
     const int hide_bar = sport || env_num("SP_F15_NO_BAR", 0, 0, 1);
     const int rpm_step = in_place ? 50 : 100;
     const u32 rpm_interval = in_place ? 90000u : 125000u;
+    const u32 recovery_delay_us = 120000u, recovery_backoff_us = 1000000u;
     const u32 seconds = sport ? env_num("SP_F15_SPORT_SECONDS", 30, 30, 90) : 20;
 #ifdef F15_SHIFT_LIGHT_PREVIEW
     const int shift_light_y = (int)env_num("SP_F15_SHIFT_LIGHT_Y", MH_F15_SHIFT_LIGHT_TOP, 0, 65);
@@ -3463,6 +3464,8 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
     u32 w = 0, ht = 0, bytes = 0, start, i, updated, car_read = 0;
     u32 shift_flash_since;
     int op, rpm = -1, result = SV_FAIL, touched = 0, frame_visible = 0;
+    u32 recovery_wait_us = 0;
+    u16 visible = 21;
     int shift_light_stage = 0;
     int highest_light_stage = 0, peak_rpm = -1, shift_at_peak = 0;
     int logged_most = -2, logged_cds = -2, logged_35up = -2;
@@ -3627,30 +3630,79 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                 logged_35up = car.v[1];
                 OUTF("F15 profile source: MOST %d, CDS %d, CDS 35up %d -> '%s'\n", logged_most, logged_cds, logged_35up, next_mode);
             }
-            if (next_gear != gear || !streq(next_mode, mode) ||
+            if (recovery_wait_us ? since_update >= recovery_wait_us :
+                next_gear != gear || !streq(next_mode, mode) ||
                 ((next_light_stage != shift_light_stage || next_rpm != rpm) && since_update >= rpm_interval)) {
                 u32 clear_at, upload_at, replied_at;
                 const int most_gear = g_f15_gear_raw;
+                const u16 hidden = visible == 21 ? 22 : 21;
+                const u16 target = recovery_wait_us ? hidden : visible;
                 updated = g_alive_us;
                 mh_f15_frame(&g_bmp, next_rpm, next_gear, next_mode);
                 if (next_light_stage)
                     mh_f15_shift_light(&g_bmp, shift_light_y, next_light_stage);
                 clear_at = now_us();
-                if ((!in_place && hud_send(&clear, 1000, 0, 0) != HUD_OP_RESULTACK) || f15_hud_status(service) != SV_READY)
+                if (f15_hud_status(service) != SV_READY)
                     goto done;
+                if (recovery_wait_us)
+                    hud_remove_all(&clear, target);
+                if (recovery_wait_us || !in_place) {
+                    if (hud_send(&clear, 1000, 0, 0) != HUD_OP_RESULTACK) {
+                        if (!recovery_wait_us)
+                            goto done;
+                        if (recovery_wait_us != recovery_backoff_us)
+                            svc_event("HUD Plus: hidden bitmap surface clear failed; keeping the visible frame");
+                        recovery_wait_us = recovery_backoff_us;
+                        updated = now_us();
+                        continue;
+                    }
+                    if (f15_hud_status(service) != SV_READY)
+                        goto done;
+                }
                 upload_at = now_us();
                 bytes = 0;
-                op = hud_bitmap(21, &g_bmp, 5000, &bytes);
+                op = hud_bitmap(target, &g_bmp, recovery_wait_us ? 750 : 5000, &bytes);
                 replied_at = now_us();
                 if (!service)
                     OUTF("F15 sport refresh: rpm %d, gear %c (raw %d), profile '%s', %u bytes, result %d, %u ms through reply (clear %u ms, C05 %u ms, gap %u ms)\n",
                          next_rpm, next_gear, g_f15_gear_raw, next_mode, bytes, op, (replied_at - updated) / 1000u, (upload_at - clear_at) / 1000u,
                          (replied_at - upload_at) / 1000u, since_update / 1000u);
                 if (op != HUD_OP_RESULTACK) {
-                    if (service)
-                        f15_bitmap_failure("refresh", op, bytes, (replied_at - upload_at) / 1000u,
+                    if (service && recovery_wait_us != recovery_backoff_us)
+                        f15_bitmap_failure(recovery_wait_us ? "hidden refresh" : "refresh", op, bytes, (replied_at - upload_at) / 1000u,
                                            next_rpm, next_gear, most_gear, car.v[2], rpm, gear);
+                    /* A rejected visible bitmap does not change which surface is displayed. */
+                    SL_BARRIER();
+                    if (recovery_wait_us) {
+                        updated = replied_at;
+                        recovery_wait_us = recovery_backoff_us;
+                        continue;
+                    }
+                    if (service && op == HUD_OP_ERRORACK && g_bitmap_reply_len == 4 &&
+                        g_bitmap_reply[0] == 0 && g_bitmap_reply[1] == visible &&
+                        g_bitmap_reply[2] == 0x06 && g_bitmap_reply[3] == 0x07) {
+                        updated = replied_at;
+                        recovery_wait_us = recovery_delay_us;
+                        continue;
+                    }
                     goto done;
+                }
+                if (recovery_wait_us) {
+                    struct hud_call swap = { HUD_SWITCH_VISIBILITY, 4, { 0, (u8)visible, 0, (u8)target } };
+                    char message[96];
+                    if (f15_hud_status(service) != SV_READY)
+                        goto done;
+                    op = hud_send(&swap, 1000, 0, 0);
+                    if (op != HUD_OP_RESULTACK) {
+                        svc_event("HUD Plus: bitmap swap unconfirmed; rebuilding the HUD frame");
+                        goto done;
+                    }
+                    snprintf(message, sizeof message, "HUD Plus C05 refresh recovered by swapping handle %u to %u",
+                             (unsigned)visible, (unsigned)target);
+                    svc_event(message);
+                    visible = target;
+                    recovery_wait_us = 0;
+                    updated = now_us();
                 }
                 rpm = next_rpm;
                 gear = next_gear;
