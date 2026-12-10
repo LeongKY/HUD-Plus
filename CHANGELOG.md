@@ -1,15 +1,18 @@
 # HUD Plus changelog
 
-## Unreleased
+## 1.0.6
+
+- Added the Minimal HUD Style with a full-width M-colour line above the live gear and drive mode. The style choice is saved and updates the HUD while it is running.
+- Added a parked Minimal preview with a sample gear and mode.
+- Confirmed the installed Minimal layout on the F15 windshield.
+
+## 1.0.5
 
 - Recover from a C05 bitmap slot rejection by preparing fresh vehicle data on the hidden junction surface and swapping after the upload is acknowledged. If the hidden upload fails, keep the last good frame visible and retry after a delay. Navigation retains priority.
 - Added an independent Shift Indicator switch and a Night mode switch that allows the HUD colours to follow the car's day/night setting. Simplified the About page.
 - Moved Rev band to a HUD Style page with a selectable tile and an in-tile thumbnail and name. The 1440 × 540 layout has room for three styles per row.
 - Confirmed the larger Rev band tile on the F15's 1440 × 540 iDrive screen.
 - Grouped the build, deployment, preview, and logging scripts under `scripts/`.
-
-## 1.0.5
-
 - Added the top shift light. Amber segments build inward starting 750 RPM below the selected shift point, and the red centre flashes at and above it.
 - Expanded the iDrive **Shift point** menu to 19 choices from 2,000 to 6,500 RPM in 250 RPM steps. Existing selections are retained.
 - Added temporary above- and below-bar previews using simulated RPM. They read the iDrive shift point by default.

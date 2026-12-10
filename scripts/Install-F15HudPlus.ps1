@@ -29,8 +29,10 @@ if ($Action -in 'Install','Update','TestWorker') {
         try {
             $archive = [IO.Compression.ZipArchive]::new($images, [IO.Compression.ZipArchiveMode]::Create, $true)
             try {
-                $file = Join-Path $repoRoot 'plugin/images/55001.png'
-                $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file, '55001.png')
+                foreach ($name in '55001.png','55002.png') {
+                    $file = Join-Path $repoRoot "plugin/images/$name"
+                    $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file, $name)
+                }
             } finally { $archive.Dispose() }
             $imageDb = $images.ToArray()
         } finally { $images.Dispose() }
@@ -180,7 +182,7 @@ HUDPLUS_MENU
     grep -F "<id>$connector</id>" "$W/assigned.manifest" >/dev/null
     mv "$W/assigned.manifest" "$W/stage/HUDPlus.manifest"
     grep '<name>HUDPlus</name>' "$W/stage/HUDPlus.manifest" >/dev/null
-    grep 'id="158" text="V1.0.5"' "$W/stage/HUDPlus.xml" >/dev/null
+    grep 'id="158" text="V1.0.6"' "$W/stage/HUDPlus.xml" >/dev/null
     chmod 755 "$W/stage" "$W/stage/libHUDPlus.so" "$W/stage/hudplus-worker.so"
     chmod 644 "$W/stage/HUDPlus.manifest" "$W/stage/HUDPlus.xml" "$W/stage/HUDPlus_ALL_Images.zip"
     if [ 'AA_SESSION_PRIORITY' = 1 ]; then : > "$W/stage/aa-session-priority"; fi
@@ -196,7 +198,7 @@ HUDPLUS_MENU
     fi
     mv "$W/stage" "$P"
     backup=
-    echo "HUD Plus V1.0.5 installed at $P."
+    echo "HUD Plus V1.0.6 installed at $P."
     if [ -n "$current" ]; then echo "Previous app saved at $U."; fi
     ;;
 Uninstall)

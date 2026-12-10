@@ -16,6 +16,7 @@
 #define SLP_ACT_SHIFT_INDICATOR 27
 #define SLP_ACT_NIGHT 28
 #define SLP_ACT_DISPLAY_TYPE 29 /* hmiAction -> state 400 */
+#define SLP_ACT_SCR_MINIMAL 30
 #define SLP_MODEL_SCR_REV 55
 #define SLP_MODEL_SCR_TYRE 56
 #define SLP_MODEL_ON 51
@@ -38,6 +39,7 @@
 #define SLP_F_ON "on"                /* exists: the shift indicator runs */
 #define SLP_F_SHIFT_INDICATOR_OFF "shift-indicator-off"
 #define SLP_F_NIGHT "night-mode"
+#define SLP_F_MINIMAL_STYLE "minimal-style"
 #define SLP_F_SPORT "sport-only"     /* exists: only in the sport modes of car-map */
 #define SLP_F_MANUAL "manual-only"   /* exists: only in the manual gears of car-map */
 #define SLP_F_RPM "shift-rpm"        /* the shift point, decimal */

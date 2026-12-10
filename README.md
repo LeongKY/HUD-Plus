@@ -1,10 +1,10 @@
 # HUD Plus for BMW F15
 
-HUD Plus adds a full-width rev band, gear and driving mode to the factory BMW F15 windshield HUD on NBT Evo. Open **My Vehicle → HUD Plus → HUD+ Enable**. The menu also has an **About** page and a read-only **V1.0.5** row. See the [changelog](CHANGELOG.md) for changes by version.
+HUD Plus adds selectable windshield HUD styles to the factory BMW F15 on NBT Evo. Open **My Vehicle → HUD Plus → HUD+ Enable**. The menu also has an **About** page and a read-only **V1.0.6** row. See the [changelog](CHANGELOG.md) for changes by version.
 
 The **Shift Indicator** checkbox controls the top shift light. The **Shift point** menu offers 2,000–6,500 RPM in 250 RPM steps. The light builds inward starting 750 RPM below that setting, then flashes red at the centre when the engine reaches it. When **Night mode** is enabled and the car switches to night mode, the RPM numbers, gear, Comfort and Comfort+ turn orange. Eco Pro and Eco Pro+ stay light blue. Sport and Sport+ stay red.
 
-**HUD Style** opens a separate iDrive page with a **Rev band** tile. The thumbnail and name are both inside the tile. The row fits three styles on the F15's 1440 × 540 screen.
+**HUD Style** offers **Rev band** and **Minimal**. Minimal shows the live gear and drive mode beneath a full-width M-colour line. The choice is saved across restarts. The top shift light and RPM scale are part of Rev band.
 
 Earlier builds were verified on one F15 with 286 × 150 junction surfaces. V1.0.4 shows the rev band at full brightness when it starts, and uses a taller drive-mode label in red for Sport, white for Comfort, and light blue for Eco Pro, including their Plus variants. The HUD can resume sooner after Android Auto confirms guidance has ended. Factory and Android Auto guidance retain priority. Other clusters may expose different HUD surfaces.
 

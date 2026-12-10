@@ -3,6 +3,7 @@ param(
     [ValidatePattern('^[a-zA-Z0-9.:-]+$')][string]$HeadUnit = '169.254.199.99',
     [ValidateRange(15, 900)][int]$Seconds = 360,
     [ValidateSet('Above','Below')][string]$ShiftLight,
+    [switch]$MinimalHud,
     [ValidateRange(2000, 6500)][int]$ShiftRpm,
     [switch]$AASessionPriority,
     [switch]$ReplacePreview
@@ -13,11 +14,12 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $worker = Join-Path $repoRoot 'out/f15-hud-plus/hudplus-worker.so'
 $run = if ($ReplacePreview) { 'handoff' } else { 'parked' }
 $shiftLightY = 0
-if ($ShiftLight) {
+if ($MinimalHud -and $ShiftLight) { throw 'Choose either -MinimalHud or -ShiftLight.' }
+if ($ShiftLight -or $MinimalHud) {
     & (Join-Path $PSScriptRoot 'Build-F15HudPlus.ps1') -ShiftLightPreview
     $worker = Join-Path $repoRoot 'out/f15-shift-light-preview/hudplus-worker.so'
-    $run = 'shift-light-' + $ShiftLight.ToLowerInvariant()
-    $shiftLightY = if ($ShiftLight -eq 'Above') { 18 } else { 65 }
+    $run = if ($MinimalHud) { 'minimal-hud' } else { 'shift-light-' + $ShiftLight.ToLowerInvariant() }
+    if ($ShiftLight) { $shiftLightY = if ($ShiftLight -eq 'Above') { 18 } else { 65 } }
     if (!$PSBoundParameters.ContainsKey('Seconds')) { $Seconds = 32 }
 }
 $log = Join-Path $repoRoot "F15-HUD-Plus-$run.transfer"
@@ -76,7 +78,7 @@ if [ 'AA_SESSION_PRIORITY' = 1 ]; then
 fi
 export LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib
 export DSI_IP_ADDRESS=160.48.199.254 DSI_APS_PARTITION_NAME=interaction
-SL_MODE=service SL_DIR="$R" SL_FORCE=0 SP_F15_SHIFT_LIGHT_Y=PREVIEW_LIGHT_ROW LD_PRELOAD="$R/hudplus-worker.so" /bin/cat </dev/null &
+SL_MODE=service SL_DIR="$R" SL_FORCE=0 SP_F15_SHIFT_LIGHT_Y=PREVIEW_LIGHT_ROW SP_F15_MINIMAL_PREVIEW=PREVIEW_MINIMAL_HUD LD_PRELOAD="$R/hudplus-worker.so" /bin/cat </dev/null &
 child=$!
 count=0
 aa_state=
@@ -99,7 +101,8 @@ child=
 $remote = $remote.Replace('WORKER_SIZE', [string](Get-Item -LiteralPath $worker).Length).
     Replace('PREVIEW_SECONDS', [string]$Seconds).Replace('AA_SESSION_PRIORITY', [string][int]$AASessionPriority.IsPresent).
     Replace('REPLACE_PREVIEW', [string][int]$ReplacePreview.IsPresent).
-    Replace('PREVIEW_LIGHT_ROW', [string]$shiftLightY).Replace('SHIFT_LIGHT_RPM', [string]$ShiftRpm)
+    Replace('PREVIEW_LIGHT_ROW', [string]$shiftLightY).Replace('SHIFT_LIGHT_RPM', [string]$ShiftRpm).
+    Replace('PREVIEW_MINIMAL_HUD', [string][int]$MinimalHud.IsPresent)
 $shell = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; esac; exec "$@" /bin/ksh -c ' +
     ("'" + $remote.Replace([string][char]13, '').Replace("'", "'\''") + "'")
 $options = @(
@@ -111,6 +114,7 @@ $options = @(
 )
 Write-Host "Keep the car parked with the HUD enabled. Enter the head unit password."
 Write-Host "The temporary HUD Plus test lasts $Seconds seconds. No plugin files are changed."
+if ($MinimalHud) { Write-Host 'Minimal HUD preview: M-colour line above the sample gear 3 and SPORT label.' }
 if ($ShiftLight) {
     $shiftPoint = if ($ShiftRpm) { "$ShiftRpm RPM" } else { 'the iDrive Shift point setting' }
     Write-Host "Shift-light preview: $ShiftLight the rev bar, using simulated RPM and $shiftPoint."

@@ -57,7 +57,7 @@ exported=$($NM -D --defined-only out/plugin/libHUDPlus.so | awk '{print $NF}' | 
 [ "$exported" = "pluginAppInfo" ] || { echo "libHUDPlus.so must export only pluginAppInfo:"; echo "$exported"; bad=1; }
 [ $bad = 0 ] || exit 1
 cp plugin/HUDPlus.manifest plugin/HUDPlus.xml out/plugin/
-python3 -m zipfile -c out/plugin/HUDPlus_ALL_Images.zip plugin/images/55001.png
+python3 -m zipfile -c out/plugin/HUDPlus_ALL_Images.zip plugin/images/*.png
 python3 -I tests/test_plugin.py plugin/HUDPlus.xml plugin/HUDPlus.manifest src/hudplus_plugin_ids.h src/hudplus_plugin.cpp | tail -1
 
 # host tests

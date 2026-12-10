@@ -393,7 +393,14 @@ void setScr(int k) {
   logLine(k ? "menu: HUD screen = tyres" : "menu: HUD screen = revs");
 }
 bool onScrRev(void *, const bmw::Parcel &) {
+  flagSet(SLP_F_MINIMAL_STYLE, false);
   setScr(0);
+  return true;
+}
+
+bool onScrMinimal(void *, const bmw::Parcel &) {
+  flagSet(SLP_F_MINIMAL_STYLE, true);
+  logLine("menu: HUD style = Minimal");
   return true;
 }
 bool onScrTyre(void *, const bmw::Parcel &) {
@@ -738,6 +745,7 @@ bool appOnInit(bmw::PluginApp *self) {
   for (int k = 0; k < SLP_RPM_N; k++)
     addAction(self, SLP_ACT_RPM0 + rpmIdOffset(k), rpm[k]);
   addAction(self, SLP_ACT_SCR_REV, onScrRev);
+  addAction(self, SLP_ACT_SCR_MINIMAL, onScrMinimal);
   addAction(self, SLP_ACT_SCR_TYRE, onScrTyre);
   bool ok = self->onInit();  // non-virtual call = the base implementation
   self->updateModel(SLP_MODEL_ON, g_on);

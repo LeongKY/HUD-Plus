@@ -69,27 +69,27 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
     check(display.get("parentId") == "100" and display.get("text") == "HUD Style",
           "the HUD Style page returns to the main menu")
     choices = display.findall("components/button")
-    check(len(choices) == 1 and int(choices[0].get("action")) == ids["SLP_ACT_SCR_REV"],
-          "Rev band is the only selectable style")
-    thumbnail = display.find("components/image")
-    caption = display.find("components/label[@text='Rev band']")
-    check(thumbnail is not None and models.get(int(thumbnail.get("model"))) == "imageIdModel" and caption is not None,
-          "the tile contains a thumbnail and a Rev band caption")
-    for c in (choices[0], thumbnail, caption):
-        check(c is not None and {9, 10, 20, 21} <= {int(p.get("id")) for p in c.findall("properties/property")},
-              "the tile and its content use positioned native components")
-    tile, image, name = (
-        {p.get("id"): int(p.get("value")) for p in c.findall("properties/property") if p.get("id") in ("9", "10", "20", "21")}
-        for c in (choices[0], thumbnail, caption)
-    )
-    check(2 * tile["20"] + 3 * tile["9"] + 2 * 24 == 1440 and tile["21"] + tile["10"] <= 540,
-          "three tiles fit the 1440 × 540 display with matching margins")
-    check(2 * (image["20"] - tile["20"]) + image["9"] == tile["9"]
-          and tile["21"] <= image["21"] < image["21"] + image["10"] <= name["21"]
-          and name["21"] + name["10"] <= tile["21"] + tile["10"],
-          "the artwork is centred above the caption inside the tile")
+    thumbnails = display.findall("components/image")
+    captions = display.findall("components/label")
+    check([int(c.get("action")) for c in choices] == [ids["SLP_ACT_SCR_REV"], ids["SLP_ACT_SCR_MINIMAL"]],
+          "Rev band and Minimal are the selectable styles")
+    check([c.get("text") for c in captions] == ["Rev band", "Minimal"], "the tiles have the style names")
+    check(len(thumbnails) == 2 and all(models.get(int(c.get("model"))) == "imageIdModel" for c in thumbnails),
+          "the tiles each have a thumbnail")
+    for index, components in enumerate(zip(choices, thumbnails, captions)):
+        tile, image, name = (
+            {p.get("id"): int(p.get("value")) for p in c.findall("properties/property")
+             if p.get("id") in ("9", "10", "20", "21")}
+            for c in components
+        )
+        check(tile["20"] == 48 + index * 456 and tile["9"] == 432 and tile["21"] + tile["10"] <= 540,
+              "the tile uses one of three equally spaced columns")
+        check(2 * (image["20"] - tile["20"]) + image["9"] == tile["9"]
+              and tile["21"] <= image["21"] < image["21"] + image["10"] <= name["21"]
+              and name["21"] + name["10"] <= tile["21"] + tile["10"],
+              "the artwork is centred above the caption inside the tile")
     image_ids = {model.get("imageId") for model in app.findall("models/imageIdModel")}
-    check(image_ids == {"55001"}, "the Rev band thumbnail is the only image resource")
+    check(image_ids == {"55001", "55002"}, "the two styles have separate image resources")
 
     entry = app.find("entryButton")
     check(int(entry.get("action")) in hmi and hmi[int(entry.get("action"))] in states, "the entry opens a state")
@@ -115,7 +115,7 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
     check(len(comp_ids) == len(set(comp_ids)), "component ids are unique")
 
     # the plugin registers exactly the raActions
-    want = {ids["SLP_ACT_" + name] for name in ("ON", "SPORT", "SCR_REV", "SCR_TYRE", "SHIFT_INDICATOR", "NIGHT")}
+    want = {ids["SLP_ACT_" + name] for name in ("ON", "SPORT", "SCR_REV", "SCR_TYRE", "SCR_MINIMAL", "SHIFT_INDICATOR", "NIGHT")}
     want |= {ids["SLP_ACT_RPM0"] + k for k in range(ids["SLP_RPM_N"])}
     check(ra == want, f"raActions in the XML {sorted(ra)} = handled by the plugin {sorted(want)}")
     for name in ("SLP_ACT_ON", "SLP_ACT_SPORT", "SLP_ACT_RPM0", "SLP_ACT_SHIFT_INDICATOR", "SLP_ACT_NIGHT"):

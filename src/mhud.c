@@ -221,6 +221,43 @@ void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode, int night
             b->px[(y + art_y) * b->w + x + art_x] = f15_pixel(m.px[y * m.w + 8 + (x * 234) / art_w], night);
 }
 
+void mh_f15_minimal_frame(struct bmp *b, char gear, const char *mode, int night)
+{
+    static struct bmp art;
+    const int baseline = 114;
+    const int drop = 25;
+    const int right = 10;
+    const int text_x = 15 + right;
+    const u32 text_color = night ? MH_ORANGE : MH_WHITE;
+    const u32 mode_color = *mode == 'C' ? text_color : (*mode == 'E' ? MH_LIGHT_BLUE : MH_RED);
+    const struct mhglyph *g = find(mh_big, NF(mh_big), gear);
+    int x, y;
+
+    bmp_init(&art, 250, 116, 0);
+    if (!g)
+        g = find(mh_big, NF(mh_big), '-');
+    draw(&art, g, 18, baseline - g->h, text_color);
+    x = 55;
+    for (; *mode; mode++) {
+        const struct mhglyph *g = find(mh_txt, NF(mh_txt), *mode);
+        if (!g)
+            continue;
+        draw_enlarged(&art, g, x, baseline - (g->h * 12 + 7) / 8, mode_color, 10, 12);
+        x += (g->w * 10 + 7) / 8 + 2;
+    }
+    bmp_init(b, 286, 150, 0);
+    for (y = baseline - 42; y < baseline; y++)
+        for (x = 0; x < 274 && x + text_x < b->w; x++)
+            b->px[(y + 10 + drop) * b->w + x + text_x] = f15_pixel(art.px[y * art.w + 8 + x * 234 / 274], night);
+    for (y = 69; y < 72; y++) {
+        const int first = y == 71 ? 104 : 105;
+        const int second = y == 71 ? 183 : 184;
+        bmp_rect(b, 18 + right, y + drop, first + right, y + drop + 1, 0xff72bbebu);
+        bmp_rect(b, first + right, y + drop, second + right, y + drop + 1, 0xff3969beu);
+        bmp_rect(b, second + right, y + drop, 268 + right, y + drop + 1, 0xffed3f45u);
+    }
+}
+
 /* Draw on the 286 x 150 surface, centred over the flat portion of the rev band. */
 void mh_f15_shift_light(struct bmp *b, int y, int stage)
 {

@@ -1526,7 +1526,7 @@ static int run_stages(void)
  * on flash (at most ~32 KB), so a hiccup can be looked at after the next reboot. */
 
 struct svc_cfg {
-    int on, rpm, sport, manual, aa_session_priority, shift_indicator, night;
+    int on, rpm, sport, manual, aa_session_priority, shift_indicator, night, minimal;
     struct sl_car car;
     struct sl_map map;
 };
@@ -1660,6 +1660,8 @@ static void svc_read(struct svc_cfg *c)
     c->on = read_small(p, b, sizeof b) >= 0;
     snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_SHIFT_INDICATOR_OFF);
     c->shift_indicator = read_small(p, b, sizeof b) < 0;
+    snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_MINIMAL_STYLE);
+    c->minimal = read_small(p, b, sizeof b) >= 0;
     snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_SPORT);
     c->sport = read_small(p, b, sizeof b) >= 0;
     snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_MANUAL);
@@ -3464,8 +3466,10 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
     const u32 recovery_delay_us = 120000u, recovery_backoff_us = 1000000u;
     const u32 seconds = sport ? env_num("SP_F15_SPORT_SECONDS", 30, 30, 90) : 20;
 #ifdef F15_SHIFT_LIGHT_PREVIEW
+    const int minimal_preview = service && env_num("SP_F15_MINIMAL_PREVIEW", 0, 0, 1);
     const int shift_light_y = (int)env_num("SP_F15_SHIFT_LIGHT_Y", MH_F15_SHIFT_LIGHT_TOP, 0, 65);
 #else
+    const int minimal_preview = 0;
     const int shift_light_y = MH_F15_SHIFT_LIGHT_TOP;
 #endif
     u32 w = 0, ht = 0, bytes = 0, start, i, updated, car_read = 0;
@@ -3475,6 +3479,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
     u16 visible = 21;
     int shift_light_stage = 0;
     int night = service && service->night;
+    int minimal = service && service->minimal;
     int highest_light_stage = 0, peak_rpm = -1, shift_at_peak = 0;
     int logged_most = -2, logged_cds = -2, logged_35up = -2;
     char gear = '-';
@@ -3508,6 +3513,15 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
             goto done;
     }
 
+#ifdef F15_SHIFT_LIGHT_PREVIEW
+    if (minimal_preview) {
+        car = service->car;
+        gear = '3';
+        mode = "SPORT";
+        mh_f15_minimal_frame(&g_bmp, gear, mode, 0);
+        out("F15 parked Minimal HUD preview: sample gear 3, SPORT\n");
+    } else
+#endif
     if (sport) {
         read_small(SLP_CAR, car_data, sizeof car_data);
         sl_car_parse(&car, car_data);
@@ -3535,11 +3549,14 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
 #endif
         gear = f15_sport_gear(&car);
         mode = f15_sport_mode(&car);
-        mh_f15_frame(&g_bmp, rpm, gear, mode, night);
+        if (minimal)
+            mh_f15_minimal_frame(&g_bmp, gear, mode, night);
+        else
+            mh_f15_frame(&g_bmp, rpm, gear, mode, night);
         if (service) {
             peak_rpm = rpm;
             shift_at_peak = service->rpm;
-            if (service->shift_indicator)
+            if (service->shift_indicator && !minimal)
                 shift_light_stage = f15_shift_light_stage(rpm, service->rpm, 0);
             if (shift_light_stage)
                 mh_f15_shift_light(&g_bmp, shift_light_y, shift_light_stage);
@@ -3607,10 +3624,11 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
         }
         if (f15_hud_status(service) != SV_READY)
             goto done;
-        if (sport) {
+        if (sport && !minimal_preview) {
             int next_rpm = f15_sport_rpm(rpm_step);
             const u32 since_update = g_alive_us - updated;
             const int next_night = service && service->night;
+            const int next_minimal = service && service->minimal;
             int next_light_stage = shift_light_stage;
             char next_gear;
             const char *next_mode;
@@ -3630,9 +3648,9 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                     peak_rpm = next_rpm;
                     shift_at_peak = service->rpm;
                 }
-                if (!service->shift_indicator || rpm < service->rpm || next_rpm < service->rpm)
+                if (next_minimal || !service->shift_indicator || rpm < service->rpm || next_rpm < service->rpm)
                     shift_flash_since = g_alive_us;
-                next_light_stage = service->shift_indicator ?
+                next_light_stage = !next_minimal && service->shift_indicator ?
                     f15_shift_light_stage(next_rpm, service->rpm, g_alive_us - shift_flash_since) : 0;
             }
             if (!service && (logged_most != g_f15_mode_raw || logged_cds != car.v[0] || logged_35up != car.v[1])) {
@@ -3642,14 +3660,17 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                 OUTF("F15 profile source: MOST %d, CDS %d, CDS 35up %d -> '%s'\n", logged_most, logged_cds, logged_35up, next_mode);
             }
             if (recovery_wait_us ? since_update >= recovery_wait_us :
-                next_gear != gear || !streq(next_mode, mode) || next_night != night ||
-                ((next_light_stage != shift_light_stage || next_rpm != rpm) && since_update >= rpm_interval)) {
+                next_gear != gear || !streq(next_mode, mode) || next_night != night || next_minimal != minimal ||
+                (!next_minimal && (next_light_stage != shift_light_stage || next_rpm != rpm) && since_update >= rpm_interval)) {
                 u32 clear_at, upload_at, replied_at;
                 const int most_gear = g_f15_gear_raw;
                 const u16 hidden = visible == 21 ? 22 : 21;
                 const u16 target = recovery_wait_us ? hidden : visible;
                 updated = g_alive_us;
-                mh_f15_frame(&g_bmp, next_rpm, next_gear, next_mode, next_night);
+                if (next_minimal)
+                    mh_f15_minimal_frame(&g_bmp, next_gear, next_mode, next_night);
+                else
+                    mh_f15_frame(&g_bmp, next_rpm, next_gear, next_mode, next_night);
                 if (next_light_stage)
                     mh_f15_shift_light(&g_bmp, shift_light_y, next_light_stage);
                 clear_at = now_us();
@@ -3719,6 +3740,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                 gear = next_gear;
                 mode = next_mode;
                 night = next_night;
+                minimal = next_minimal;
                 shift_light_stage = next_light_stage;
                 if (next_light_stage > highest_light_stage)
                     highest_light_stage = next_light_stage;
@@ -3759,7 +3781,7 @@ done:
     } else if (!service) {
         out("F15 test yielded to active guidance or another HUD client\n");
     }
-    if (service && frame_visible) {
+    if (service && frame_visible && !minimal_preview) {
         char summary[128];
         snprintf(summary, sizeof summary, "F15 shift light: peak RPM %d, shift point at peak %d, highest acknowledged stage %d",
                  peak_rpm, shift_at_peak, highest_light_stage);
@@ -5246,7 +5268,7 @@ static int run_f15_hud_plus(void)
         return 10;
     }
     clear_since = now_us();
-    svc_event("HUD Plus v1.0.5 F15 service started");
+    svc_event("HUD Plus v1.0.6 F15 service started");
     while (!g_stop) {
         int status;
         u32 now = now_us();

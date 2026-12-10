@@ -20,6 +20,7 @@
       <raAction id="27" />
       <raAction id="28" />
       <hmiAction id="29" target="400" />
+      <raAction id="30" />
       <raAction id="31" />
       <raAction id="32" />
       <raAction id="33" />
@@ -67,6 +68,7 @@
       <raBoolModel id="78" />
       <raBoolModel id="79" />
       <imageIdModel id="80" imageId="55001" />
+      <imageIdModel id="81" imageId="55002" />
     </models>
     <hmiStates>
       <hmiState id="100" text="HUD Plus">
@@ -78,7 +80,7 @@
           <checkbox id="153" action="23" model="53" text="Only in SPORT and SPORT+" />
           <checkbox id="160" action="28" model="58" text="Night mode" />
           <button id="157" action="24" text="About" />
-          <label id="158" text="V1.0.5">
+          <label id="158" text="V1.0.6">
             <properties><property id="2" value="false" /></properties>
           </label>
         </components>
@@ -145,6 +147,34 @@
               <property id="10" value="64" />
               <property id="17" value="4" />
               <property id="20" value="48" />
+              <property id="21" value="242" />
+            </properties>
+          </label>
+          <button id="403" action="30" text=" ">
+            <properties>
+              <property id="9" value="432" />
+              <property id="10" value="260" />
+              <property id="20" value="504" />
+              <property id="21" value="64" />
+            </properties>
+          </button>
+          <image id="404" model="81">
+            <properties>
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+              <property id="9" value="352" />
+              <property id="10" value="136" />
+              <property id="20" value="544" />
+              <property id="21" value="92" />
+            </properties>
+          </image>
+          <label id="405" text="Minimal">
+            <properties>
+              <property id="2" value="false" />
+              <property id="9" value="432" />
+              <property id="10" value="64" />
+              <property id="17" value="4" />
+              <property id="20" value="504" />
               <property id="21" value="242" />
             </properties>
           </label>
