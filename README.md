@@ -18,12 +18,7 @@ Open **My Vehicle → HUD Plus → HUD+ Enable**, then choose a style under **HU
 
 ## Compatibility
 
-| BMW | Factory HUD surfaces | Verification |
-| --- | --- | --- |
-| **X5 F15** | 286 × 150 junction surfaces | Installed and driven on one car. Intermittent Rev band dropouts are under investigation. |
-| **3 Series F30** | 250 × 116 wide surfaces | Both styles verified while parked on one car, including live RPM, shift light, gear, and drive mode. |
-
-Choose the matching worker for your car. The full list describes the cluster requirements, test status, and parked previews. [Car compatibility list](docs/COMPATIBILITY.md)
+Check the cluster requirements, verified layouts, and test status for your car before choosing a worker. [Car compatibility list](docs/COMPATIBILITY.md)
 
 ## Build
 
@@ -59,9 +54,9 @@ Factory guidance and Android Auto take priority. The rev band returns after guid
 
 ## Credits
 
-- **NBT AA** and its contributors for the iDrive plugin and car-data integration references, and for the HUDTerminal notes. [Sq00ky/Supra-iDrive6-Android-Auto](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
+- **NBT AA** and its contributors for the iDrive app and car-data subscription work used by the plugin, and for the HUDTerminal notes. [Sq00ky/Supra-iDrive6-Android-Auto](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 - **NBT Evo HUD Sport** and its contributors for the rev band work and F-series HUD experiments. [ronpyvn/nbtevo-hud-sport](https://github.com/ronpyvn/nbtevo-hud-sport)
 
 ## License
 
-See [LICENSE](LICENSE) and [NOTICE](NOTICE) for the license terms and required notices.
+The HUD worker, renderers, and deployment scripts use the MIT License. The iDrive menu plugin and the compiled `libHUDPlus.so` use PolyForm Noncommercial 1.0.0. [MIT terms](LICENSE) · [Plugin license](LICENSES/PolyForm-Noncommercial-1.0.0.txt) · [Upstream notices](NOTICE)

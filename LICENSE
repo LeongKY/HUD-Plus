@@ -1,5 +1,6 @@
 MIT License
 
+Copyright (c) 2026 HUD Plus contributors
 Copyright (c) 2026 nbtevo-hud-shiftlight contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -22,7 +23,8 @@ SOFTWARE.
 
 ---
 
-This license covers every file of this repository except src/hudplus_plugin.cpp, which
-is licensed under the PolyForm Noncommercial License 1.0.0
-(LICENSES/PolyForm-Noncommercial-1.0.0.txt). See NOTICE for the third-party
-notices this repository carries.
+The HUD Plus worker and other MIT-covered project files use the terms above.
+The iDrive menu plugin source, src/hudplus_plugin.cpp, and its compiled library,
+libHUDPlus.so, use the PolyForm Noncommercial License 1.0.0. Its terms are in
+LICENSES/PolyForm-Noncommercial-1.0.0.txt. See NOTICE for upstream attribution
+and required notices.

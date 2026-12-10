@@ -1,3 +1,14 @@
+HUD Plus
+Copyright (c) 2026 HUD Plus contributors
+
+HUD Plus builds on the rev band implementation and F-series HUD work from NBT Evo HUD Sport.
+https://github.com/ronpyvn/nbtevo-hud-sport
+
+The iDrive plugin draws on NBT AA's app and car-data subscription work. The HUD worker also uses its HUDTerminal notes.
+https://github.com/Sq00ky/Supra-iDrive6-Android-Auto
+
+The upstream notices below document the inherited code and its license terms.
+
 nbtevo-hud-sport (sport HUD test kit)
 A fork of nbtevo-hud-shiftlight (https://github.com/jdog-35/nbtevo-hud-shiftlight) that draws a sport HUD (rev line, gear,
 drive mode) on the factory HUD of BMW cars with NBT Evo (iDrive 6). A noncommercial hobby project, built with AI assistance
