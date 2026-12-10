@@ -1,6 +1,6 @@
 # Car compatibility
 
-| Model year | BMW model |
-| --- | --- |
-| 2016 | BMW X5 xDrive40e (F15) |
-| 2016 | BMW 330e (F30) |
+| **Navigation Version** | **Car Model** | **Codename** | **Year** |
+| --- | --- | --- | --- |
+| NBTevo_Y24073J | BMW X5 xDrive40e | F15 | 2016 |
+| NBTevo_Y21432J | BMW 330e | F30 | 2016 |
