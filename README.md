@@ -57,6 +57,7 @@ Factory guidance and Android Auto take priority. The rev band returns after guid
 
 - **NBT AA** and its contributors for the iDrive app and car-data subscription work used by the plugin, and for the HUDTerminal notes. [Sq00ky/Supra-iDrive6-Android-Auto](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
 - **NBT Evo HUD Sport** and its contributors for the rev band work and F-series HUD experiments. [ronpyvn/nbtevo-hud-sport](https://github.com/ronpyvn/nbtevo-hud-sport)
+- **iDriveDeck** and its contributors for their work on native BMW iDrive gauges and diagnostics. [inotbarnacle/iDriveDeck](https://github.com/inotbarnacle/iDriveDeck)
 
 ## License
 
