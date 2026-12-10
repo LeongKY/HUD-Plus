@@ -9,18 +9,19 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$worker = Join-Path $PSScriptRoot 'out/f15-hud-plus/hudplus-worker.so'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$worker = Join-Path $repoRoot 'out/f15-hud-plus/hudplus-worker.so'
 $run = if ($ReplacePreview) { 'handoff' } else { 'parked' }
 $shiftLightY = 0
 if ($ShiftLight) {
     & (Join-Path $PSScriptRoot 'Build-F15HudPlus.ps1') -ShiftLightPreview
-    $worker = Join-Path $PSScriptRoot 'out/f15-shift-light-preview/hudplus-worker.so'
+    $worker = Join-Path $repoRoot 'out/f15-shift-light-preview/hudplus-worker.so'
     $run = 'shift-light-' + $ShiftLight.ToLowerInvariant()
     $shiftLightY = if ($ShiftLight -eq 'Above') { 18 } else { 65 }
     if (!$PSBoundParameters.ContainsKey('Seconds')) { $Seconds = 32 }
 }
-$log = Join-Path $PSScriptRoot "F15-HUD-Plus-$run.transfer"
-$errors = Join-Path $PSScriptRoot "F15-HUD-Plus-$run-errors.log"
+$log = Join-Path $repoRoot "F15-HUD-Plus-$run.transfer"
+$errors = Join-Path $repoRoot "F15-HUD-Plus-$run-errors.log"
 if (!(Test-Path -LiteralPath $worker)) { throw "HUD Plus worker is missing: $worker" }
 $remote = @'
 set -eu

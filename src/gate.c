@@ -2,7 +2,7 @@
 #include "gate.h"
 #include <limits.h>
 
-static const char *const k_names[SL_PROPS] = { "mode", "mode35up", "gear", "shift", "nav", "pwf", "speed" };
+static const char *const k_names[SL_PROPS] = { "mode", "mode35up", "gear", "shift", "nav", "pwf", "speed", "daynight" };
 
 static int is_digit(char c) { return c >= '0' && c <= '9'; }
 

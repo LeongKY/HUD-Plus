@@ -357,6 +357,18 @@ bool onSport(void *, const bmw::Parcel &) {
   return true;
 }
 
+bool onShiftIndicator(void *, const bmw::Parcel &) {
+  flagSet(SLP_F_SHIFT_INDICATOR_OFF, !flagGet(SLP_F_SHIFT_INDICATOR_OFF));
+  g_app->updateModel(SLP_MODEL_SHIFT_INDICATOR, !flagGet(SLP_F_SHIFT_INDICATOR_OFF));
+  return true;
+}
+
+bool onNight(void *, const bmw::Parcel &) {
+  flagSet(SLP_F_NIGHT, !flagGet(SLP_F_NIGHT));
+  g_app->updateModel(SLP_MODEL_NIGHT, flagGet(SLP_F_NIGHT));
+  return true;
+}
+
 // no menu row on this car (no gearbox mode in its car data); kept for a car that has one
 __attribute__((unused)) bool onManual(void *, const bmw::Parcel &) {
   g_manual = !g_manual;
@@ -420,9 +432,11 @@ typedef void (*PostFn)(bmw::PluginApp *, void *runnable, unsigned delayMs);
 typedef void (*CdsFn)(bmw::PluginApp *, bmw::BasicString<char> &, unsigned, const bmw::CdsDelegate &);
 PostFn g_post;
 CdsFn g_cds;
-int g_car[7] = { -1, -1, -1, -1, -1, -1, -1 };  // raw values of kCarProps
-const char *const kCarProps[7] = { "driving.mode", "driving.mode35up", "driving.gear", "driving.shiftIndicator",
-                                   "navigation.guidanceStatus", "vehicle.statePWF", "driving.speedActual" };
+const unsigned kCarPropCount = SLP_CAR_DAY_NIGHT + 1;
+int g_car[kCarPropCount] = { -1, -1, -1, -1, -1, -1, -1, -1 };  // raw values of kCarProps
+const char *const kCarProps[kCarPropCount] = { "driving.mode", "driving.mode35up", "driving.gear", "driving.shiftIndicator",
+                                               "navigation.guidanceStatus", "vehicle.statePWF", "driving.speedActual",
+                                               "vehicle.dayNightChangeOver" };
 
 void *frameworkSym(const char *name) {
   static const char *const libs[2] = { "libAppFramework.A.so", "libCoreFramework.A.so" };
@@ -437,8 +451,8 @@ void *frameworkSym(const char *name) {
 
 void writeCar() {
   char b[160];
-  int n = snprintf(b, sizeof b, "mode %d\nmode35up %d\ngear %d\nshift %d\nnav %d\npwf %d\nspeed %d\n", g_car[0], g_car[1],
-                   g_car[2], g_car[3], g_car[4], g_car[5], g_car[6]);
+  int n = snprintf(b, sizeof b, "mode %d\nmode35up %d\ngear %d\nshift %d\nnav %d\npwf %d\nspeed %d\ndaynight %d\n",
+                   g_car[0], g_car[1], g_car[2], g_car[3], g_car[4], g_car[5], g_car[6], g_car[SLP_CAR_DAY_NIGHT]);
   writeText(SLP_CAR, b, n);
 }
 
@@ -484,9 +498,11 @@ bool onCar(int i, const bmw::BasicString<unsigned short> &value) {
     n++;
   }
   t[n] = 0;
-  static const char *const keys[7] = { "\"mode\"", "\"mode\"", 0, "\"shiftIndicator\"", "\"guidanceStatus\"", "\"statePWF\"",
-                                       "\"speedActual\"" };
+  static const char *const keys[kCarPropCount] = { "\"mode\"", "\"mode\"", 0, "\"shiftIndicator\"", "\"guidanceStatus\"",
+                                                   "\"statePWF\"", "\"speedActual\"", "\"dayNightChangeOver\"" };
   int v = intIn(t, keys[i], -1);
+  if (i == SLP_CAR_DAY_NIGHT && v != SLP_DAY_NIGHT_DAY && v != SLP_DAY_NIGHT_NIGHT)
+    return true;  // No-change or invalid notices leave the last valid value intact.
   if (v != g_car[i]) {
     g_car[i] = v;
     writeCar();
@@ -519,6 +535,9 @@ bool onPwf(void *, const bmw::BasicString<unsigned short> &v) {
 }
 bool onSpeed(void *, const bmw::BasicString<unsigned short> &v) {
   return onCar(6, v);
+}
+bool onDayNight(void *, const bmw::BasicString<unsigned short> &v) {
+  return onCar(SLP_CAR_DAY_NIGHT, v);
 }
 
 // extra car data, to find out names: up to SLP_NX property names from SLP_DIR/car-extra (one per line), else guesses for
@@ -613,16 +632,16 @@ CarRunnable g_carRunnable;
 void runnableNoop(void *) {}
 void runnableRun(void *) {  // on the app thread, kCdsDelayMs after onInit
   typedef bool (*Stub)(void *, const bmw::BasicString<unsigned short> &);
-  static const Stub stubs[7] = { onMode, onMode35, onGear, onShift, onNav, onPwf, onSpeed };
-  for (int i = 0; i < 7; i++) {
+  static const Stub stubs[kCarPropCount] = { onMode, onMode35, onGear, onShift, onNav, onPwf, onSpeed, onDayNight };
+  for (unsigned i = 0; i < kCarPropCount; i++) {
     bmw::BasicString<char> prop(kCarProps[i]);
     bmw::CdsDelegate d;
     d.object = g_app;
     d.stub = stubs[i];
     g_cds(g_app, prop, 0, d);
   }
-  logLine("car data: driving.mode, .mode35up, .gear, .shiftIndicator, .speedActual, navigation.guidanceStatus, vehicle.statePWF "
-          "registered");
+  logLine("car data: driving.mode, .mode35up, .gear, .shiftIndicator, .speedActual, navigation.guidanceStatus, "
+          "vehicle.statePWF and vehicle.dayNightChangeOver registered");
   static const Stub xstubs[SLP_NX] = { onX0, onX1, onX2, onX3, onX4, onX5, onX6, onX7, onX8, onX9, onX10, onX11 };
   loadExtraNames();
   writeExtra();
@@ -714,6 +733,8 @@ bool appOnInit(bmw::PluginApp *self) {
   };
   addAction(self, SLP_ACT_ON, onOn);
   addAction(self, SLP_ACT_SPORT, onSport);
+  addAction(self, SLP_ACT_SHIFT_INDICATOR, onShiftIndicator);
+  addAction(self, SLP_ACT_NIGHT, onNight);
   for (int k = 0; k < SLP_RPM_N; k++)
     addAction(self, SLP_ACT_RPM0 + rpmIdOffset(k), rpm[k]);
   addAction(self, SLP_ACT_SCR_REV, onScrRev);
@@ -721,9 +742,14 @@ bool appOnInit(bmw::PluginApp *self) {
   bool ok = self->onInit();  // non-virtual call = the base implementation
   self->updateModel(SLP_MODEL_ON, g_on);
   self->updateModel(SLP_MODEL_SPORT, g_sport);
+  self->updateModel(SLP_MODEL_SHIFT_INDICATOR, !flagGet(SLP_F_SHIFT_INDICATOR_OFF));
+  self->updateModel(SLP_MODEL_NIGHT, flagGet(SLP_F_NIGHT));
   showRpm();
   g_scr = readScr();
-  showScr();
+  if (g_scr != 0)
+    setScr(0);  // The previous tyre display is no longer offered.
+  else
+    showScr();
   logLine(ok ? "onInit: handlers registered, base onInit ok" : "onInit: handlers registered, base onInit FAILED");
   subscribeCar();
   return ok;

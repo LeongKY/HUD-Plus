@@ -35,12 +35,12 @@ For a drive capture on this head unit, a temporary detached recorder was started
 
 ### Run the capture tools
 
-The [capture tools](../tools/most-capture/) run from Windows with OpenSSH and access to your own NBT Evo. The head unit needs `tcpdump` and a writable USB stick. The scripts run a packet recorder on the head unit and do not write HUD messages or install a plugin. Use the analyzer on the laptop with Node.js 22 or newer.
+The [capture tools](../scripts/most-capture/) run from Windows with OpenSSH and access to your own NBT Evo. The head unit needs `tcpdump` and a writable USB stick. The scripts run a packet recorder on the head unit and do not write HUD messages or install a plugin. Use the analyzer on the laptop with Node.js 22 or newer.
 
 **Parked preflight.** From the repo root, connect ENET and run the command below. Enter the head unit SSH password. Wait for **Capture running**, then start factory guidance. It records for 60 seconds by default and writes a PCAP and statistics per interface. Use the USB directory printed by the script.
 
 ```powershell
-.\tools\most-capture\Test-F15MostSendCapture.cmd -Seconds 60
+.\scripts\most-capture\Test-F15MostSendCapture.cmd -Seconds 60
 ```
 
 The default preflight checks the F15's candidate interfaces and discovers endpoints from the MOST service's open sockets. Check `most-sockets.txt` and `filter.txt` to see what it selected. Use `-Interface veom0 -Port 5555` to focus on a known interface and port, or use an alternate interface and port you identified on your own car. With PowerShell, the `.ps1` accepts an array for `-Interface`. `-IncludeHex` also embeds packet data in the local log when the head unit has `od`. The raw PCAP files are always written to USB.
@@ -48,14 +48,14 @@ The default preflight checks the F15's candidate interfaces and discovers endpoi
 **Detached drive capture.** Use this only after the parked preflight shows the relevant bidirectional traffic. Start while parked. Keep the USB stick connected and wait for **RECORDING** and the detached-recorder confirmation before disconnecting ENET. Save the eight-character capture ID.
 
 ```powershell
-.\tools\most-capture\Start-F15MostDriveCapture.cmd -Seconds 2700
+.\scripts\most-capture\Start-F15MostDriveCapture.cmd -Seconds 2700
 ```
 
 The recorder uses `veom0`, TCP port 5555, and the two observed F15 endpoints by default. For a different car, pass the values found in your own parked capture with `-Interface`, `-Port`, `-EndpointA`, and `-EndpointB`. Pass `-HeadUnit` to either script if your ENET SSH address differs from the default. The recorder ends after the requested duration. To check or stop it early, reconnect ENET while parked and substitute your capture ID:
 
 ```powershell
-.\tools\most-capture\Start-F15MostDriveCapture.cmd -Status a1b2c3d4
-.\tools\most-capture\Start-F15MostDriveCapture.cmd -Stop a1b2c3d4
+.\scripts\most-capture\Start-F15MostDriveCapture.cmd -Status a1b2c3d4
+.\scripts\most-capture\Start-F15MostDriveCapture.cmd -Stop a1b2c3d4
 ```
 
 Wait for **COMPLETE** before unplugging the USB stick. Keep `most.pcap`, `filter.txt`, `interface.txt`, the UTC start/end files, and the recorder statistics together. Before sharing a trace, check it for private locations or identifying details.
@@ -63,7 +63,7 @@ Wait for **COMPLETE** before unplugging the USB stick. Keep `most.pcap`, `filter
 **Analyze the capture.** Pass the drive PCAP or any of the preflight's per-interface PCAPs to the analyzer. Use `--hud-node` if the cluster's measured MOST address differs from `0101`. `--details` prints the frame direction, function, operation, transport, payload length and first 16 payload bytes.
 
 ```powershell
-node .\tools\most-capture\Analyze-F15MostSendCapture.js --details 'D:\F15-MOST-drive-a1b2c3d4\most.pcap'
+node .\scripts\most-capture\Analyze-F15MostSendCapture.js --details 'D:\F15-MOST-drive-a1b2c3d4\most.pcap'
 ```
 
 This analyzer recognizes the DSI framing and HUDTerminal records observed on the F15. Its exact-echo count is a cross-check, not a complete command-to-reply pairing. A classic PCAP with no decoder matches can still contain useful traffic on different firmware or a different transport.

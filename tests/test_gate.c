@@ -35,6 +35,9 @@ int main(void)
     /* the plugin's file */
     sl_car_parse(&c, "mode 3\nmode35up 63\ngear 4\n");
     CHECK(c.v[0] == 3 && c.v[1] == 63 && c.v[2] == 4, "car %d %d %d", c.v[0], c.v[1], c.v[2]);
+    CHECK(c.v[7] == -1, "older car file defaults to unknown day/night state");
+    sl_car_parse(&c, "speed 10\ndaynight 2\n");
+    CHECK(c.v[6] == 10 && c.v[7] == 2, "day/night is parsed separately from speed");
     sl_car_parse(&c, "mode -1\nmode35up -1\ngear -1\n");
     CHECK(c.v[0] == -1 && c.v[1] == -1 && c.v[2] == -1, "unknown car %d %d %d", c.v[0], c.v[1], c.v[2]);
     sl_car_parse(&c, "");

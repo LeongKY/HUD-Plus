@@ -12,6 +12,9 @@
         <asyncCallbacks>yes</asyncCallbacks>
       </pluginAppConnector>
     </dependencies>
-    <parameters><DescFile>{pluginDir}/HUDPlus.xml</DescFile></parameters>
+    <parameters>
+      <DescFile>{pluginDir}/HUDPlus.xml</DescFile>
+      <ImageDBFile>{pluginDir}/HUDPlus_ALL_Images.zip</ImageDBFile>
+    </parameters>
   </config>
 </plugin>

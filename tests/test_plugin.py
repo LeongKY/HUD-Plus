@@ -38,6 +38,14 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
     first = states[100].find("components")[0]
     check(first.get("text") == "HUD+ Enable" and int(first.get("action")) == ids["SLP_ACT_ON"],
           "HUD+ Enable is the first setting and uses the existing enable action")
+    shift = states[100].find("components")[1]
+    check(shift.tag == "checkbox" and shift.get("text") == "Shift Indicator"
+          and int(shift.get("action")) == ids["SLP_ACT_SHIFT_INDICATOR"]
+          and int(shift.get("model")) == ids["SLP_MODEL_SHIFT_INDICATOR"],
+          "Shift Indicator is directly below HUD+ Enable")
+    night = states[100].find("components/checkbox[@text='Night mode']")
+    check(night is not None and int(night.get("action")) == ids["SLP_ACT_NIGHT"]
+          and int(night.get("model")) == ids["SLP_MODEL_NIGHT"], "Night mode has its own checkbox")
     about, version = list(states[100].find("components"))[-2:]
     check(about.get("text") == "About" and hmi.get(int(about.get("action"))) == 300,
           "About opens the project details from the penultimate row")
@@ -48,12 +56,40 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
     check(about_state.find("./properties/property[@id='24'][@value='3']") is not None,
           "the About page uses the wide iDrive layout")
     about_rows = [label.get("text", "") for label in about_state.findall("./components/label")]
-    check(about_rows == ["HUD Plus for BMW F15", "For NBT Evo iDrive", "Full-width rev band",
-                         "Gear and driving mode", "Developed by @LeongKY"],
-          "the full About text is split into separate iDrive labels")
+    check(about_rows == ["HUD Plus for BMW ID6", "Developed by LeongKY"],
+          "About shows the ID6 title and contributor")
     rev_row = states[100].find("components/radiobutton[@id='155']")
-    check(rev_row is not None and rev_row.get("text") == "HUD: Rev band", "the rev band option remains")
+    check(rev_row is None, "the rev band is not a main menu setting")
     check(states[100].find("components/radiobutton[@id='156']") is None, "the obsolete tire screen row is hidden")
+    display_action = ids["SLP_ACT_DISPLAY_TYPE"]
+    display_button = states[100].find(f"components/button[@action='{display_action}']")
+    check(display_button is not None and display_button.get("text") == "HUD Style",
+          "the main menu has a HUD Style button")
+    display = states[hmi[display_action]]
+    check(display.get("parentId") == "100" and display.get("text") == "HUD Style",
+          "the HUD Style page returns to the main menu")
+    choices = display.findall("components/button")
+    check(len(choices) == 1 and int(choices[0].get("action")) == ids["SLP_ACT_SCR_REV"],
+          "Rev band is the only selectable style")
+    thumbnail = display.find("components/image")
+    caption = display.find("components/label[@text='Rev band']")
+    check(thumbnail is not None and models.get(int(thumbnail.get("model"))) == "imageIdModel" and caption is not None,
+          "the tile contains a thumbnail and a Rev band caption")
+    for c in (choices[0], thumbnail, caption):
+        check(c is not None and {9, 10, 20, 21} <= {int(p.get("id")) for p in c.findall("properties/property")},
+              "the tile and its content use positioned native components")
+    tile, image, name = (
+        {p.get("id"): int(p.get("value")) for p in c.findall("properties/property") if p.get("id") in ("9", "10", "20", "21")}
+        for c in (choices[0], thumbnail, caption)
+    )
+    check(2 * tile["20"] + 3 * tile["9"] + 2 * 24 == 1440 and tile["21"] + tile["10"] <= 540,
+          "three tiles fit the 1440 × 540 display with matching margins")
+    check(2 * (image["20"] - tile["20"]) + image["9"] == tile["9"]
+          and tile["21"] <= image["21"] < image["21"] + image["10"] <= name["21"]
+          and name["21"] + name["10"] <= tile["21"] + tile["10"],
+          "the artwork is centred above the caption inside the tile")
+    image_ids = {model.get("imageId") for model in app.findall("models/imageIdModel")}
+    check(image_ids == {"55001"}, "the Rev band thumbnail is the only image resource")
 
     entry = app.find("entryButton")
     check(int(entry.get("action")) in hmi and hmi[int(entry.get("action"))] in states, "the entry opens a state")
@@ -64,27 +100,29 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
         for c in s.find("components"):
             comp_ids.append(int(c.get("id")))
             a = c.get("action")
-            if c.tag == "label":
+            if c.tag in ("label", "image"):
                 selectable = c.find("./properties/property[@id='2']")
                 check(a is None and selectable is not None and selectable.get("value") == "false",
-                      f"label {c.get('id')}: no action and not selectable")
+                      f"{c.tag} {c.get('id')}: no action and not selectable")
             else:
                 check(a is not None and int(a) in actions, f"component {c.get('id')}: its action {a} exists")
             m = c.get("model")
             if c.tag in ("checkbox", "radiobutton"):
                 check(m is not None and models.get(int(m)) == "raBoolModel", f"component {c.get('id')}: bool model {m}")
                 check(int(a) in ra, f"component {c.get('id')}: a checkbox or radio button needs a raAction")
-            check(bool(c.get("text")), f"component {c.get('id')} has a text")
+            if c.tag != "image":
+                check(bool(c.get("text")), f"component {c.get('id')} has a text")
     check(len(comp_ids) == len(set(comp_ids)), "component ids are unique")
 
     # the plugin registers exactly the raActions
-    want = {ids["SLP_ACT_ON"], ids["SLP_ACT_SPORT"], ids["SLP_ACT_SCR_REV"], ids["SLP_ACT_SCR_TYRE"]} | {ids["SLP_ACT_RPM0"] + k for k in range(ids["SLP_RPM_N"])}
+    want = {ids["SLP_ACT_" + name] for name in ("ON", "SPORT", "SCR_REV", "SCR_TYRE", "SHIFT_INDICATOR", "NIGHT")}
+    want |= {ids["SLP_ACT_RPM0"] + k for k in range(ids["SLP_RPM_N"])}
     check(ra == want, f"raActions in the XML {sorted(ra)} = handled by the plugin {sorted(want)}")
-    for name in ("SLP_ACT_ON", "SLP_ACT_SPORT", "SLP_ACT_RPM0"):
+    for name in ("SLP_ACT_ON", "SLP_ACT_SPORT", "SLP_ACT_RPM0", "SLP_ACT_SHIFT_INDICATOR", "SLP_ACT_NIGHT"):
         check(re.search(r"addAction\(self, " + name + r"\b", cpp) is not None, f"hudplus_plugin.cpp registers {name}")
     check(re.search(r"addAction\(self, SLP_ACT_MANUAL\b", cpp) is None and ids["SLP_ACT_MANUAL"] not in ra,
           "no manual-mode row (this car reports no gearbox mode)")
-    for name in ("SLP_MODEL_ON", "SLP_MODEL_SPORT"):
+    for name in ("SLP_MODEL_ON", "SLP_MODEL_SPORT", "SLP_MODEL_SHIFT_INDICATOR", "SLP_MODEL_NIGHT"):
         check(models.get(ids[name]) == "raBoolModel", f"{name} {ids[name]} is a raBoolModel in the XML")
         check(re.search(r"updateModel\(" + name + r"\b", cpp) is not None, f"hudplus_plugin.cpp updates {name}")
     check(hmi.get(ids["SLP_ACT_POINT"]) == 200, "the Shift point row opens state 200")
@@ -112,6 +150,7 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
     on_car = {100, 102, 104, 107, 201, 217, 218}  # the car's Plugins, 2026-11-19
     check(cid not in on_car, f"connector id {cid} is not used on the car ({sorted(on_car)})")
     check(man.find(".//DescFile").text == "{pluginDir}/HUDPlus.xml", "DescFile")
+    check(man.findtext(".//ImageDBFile") == "{pluginDir}/HUDPlus_ALL_Images.zip", "image database path")
 
     # the plugin's exported entry and its library name
     check('"HUD Plus"' in cpp and "pluginAppInfo" in cpp, "pluginAppInfo")

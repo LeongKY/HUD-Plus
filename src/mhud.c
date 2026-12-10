@@ -9,6 +9,7 @@
 #define MH_YELLOW 0xE6C21Eu
 #define MH_RED 0xE8282Au
 #define MH_LIGHT_BLUE 0x66BFFFu
+#define MH_ORANGE 0xFF6820u
 #define MH_TGREY 0x9A9A9Au
 
 static u32 dig(u32 v, u32 d) /* (v / d) % 10 without the % helper */
@@ -63,15 +64,15 @@ static void draw_enlarged(struct bmp *b, const struct mhglyph *g, int x, int y, 
             blend(b, x + i, y + j, color, g->a[(j * 8 / scale_y) * g->w + i * 8 / scale_x]);
 }
 
-static void draw_tick_label(struct bmp *b, char digit, int x, int y, int larger)
+static void draw_tick_label(struct bmp *b, char digit, int x, int y, int larger, u32 color)
 {
     const struct mhglyph *g = find(mh_lab, NF(mh_lab), digit);
     if (!larger)
-        draw(b, g, x, y, MH_WHITE);
+        draw(b, g, x, y, color);
     else if (digit == '0')
-        draw_enlarged(b, g, x, y, MH_WHITE, 10, 10);
+        draw_enlarged(b, g, x, y, color, 10, 10);
     else
-        draw_enlarged(b, g, x, y + 2, MH_WHITE, 12, 11);
+        draw_enlarged(b, g, x, y + 2, color, 12, 11);
 }
 
 static int text(struct bmp *b, const struct mhglyph *f, int n, const char *s, int x, int y, int gap, u32 c, int dry)
@@ -101,10 +102,11 @@ static void blend_band(struct bmp *b, int x, int y, u32 color, int alpha, int ex
 }
 
 /* part: 0 everything; 1 all but the lit band (the static layer); 2 the lit band only (the fast layer) */
-static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int part, const struct mh_layout *layout)
+static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int part, const struct mh_layout *layout, int night)
 {
     int x, y, shift = rpm >= layout->red_rpm;
     const int middle_tick_dx = layout->larger_labels ? -2 : 0;
+    const u32 text_color = night ? MH_ORANGE : MH_WHITE;
     u32 lit_c = shift ? MH_RED : MH_WHITE;
     bmp_init(b, 250, 116, 0);
     for (y = MH_Y0; y < MH_Y1; y++)
@@ -139,22 +141,22 @@ static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int p
         }
     if (part == 2)
         return;
-    draw_tick_label(b, '0', MH_FOOT_X - 12 + layout->zero_dx, MH_FOOT_Y + 5, layout->larger_labels);
-    draw_tick_label(b, '2', MH_BEND_X + 2, MH_BAND_Y + 10, layout->larger_labels);
-    draw_tick_label(b, '4', MH_TICK4 - 3 + middle_tick_dx, MH_BAND_Y + 10, layout->larger_labels);
-    draw_tick_label(b, '6', MH_TICK6 - 3 + middle_tick_dx, MH_BAND_Y + 10, layout->larger_labels);
-    draw_tick_label(b, '8', MH_TICK8 - 5, MH_BAND_Y + 10, layout->larger_labels);
+    draw_tick_label(b, '0', MH_FOOT_X - 12 + layout->zero_dx, MH_FOOT_Y + 5, layout->larger_labels, text_color);
+    draw_tick_label(b, '2', MH_BEND_X + 2, MH_BAND_Y + 10, layout->larger_labels, text_color);
+    draw_tick_label(b, '4', MH_TICK4 - 3 + middle_tick_dx, MH_BAND_Y + 10, layout->larger_labels, text_color);
+    draw_tick_label(b, '6', MH_TICK6 - 3 + middle_tick_dx, MH_BAND_Y + 10, layout->larger_labels, text_color);
+    draw_tick_label(b, '8', MH_TICK8 - 5, MH_BAND_Y + 10, layout->larger_labels, text_color);
     {
         const struct mhglyph *g = find(mh_big, NF(mh_big), gear ? gear : '-');
         if (!g)
             g = find(mh_big, NF(mh_big), '-');
         if (g)
-            draw(b, g, layout->gear_x - (g->w >> 1), layout->gear_y, shift ? MH_RED : MH_WHITE);
+            draw(b, g, layout->gear_x - (g->w >> 1), layout->gear_y, shift && !night ? MH_RED : text_color);
     }
     if (mode && *mode) {
         if (layout->larger_labels) {
             /* The F15 mode names start with C (Comfort), E (Eco), or S (Sport). */
-            const u32 mode_color = *mode == 'C' ? MH_WHITE : (*mode == 'E' ? MH_LIGHT_BLUE : MH_RED);
+            const u32 mode_color = *mode == 'C' ? text_color : (*mode == 'E' ? MH_LIGHT_BLUE : MH_RED);
             x = 96;
             for (; *mode; mode++) {
                 const struct mhglyph *g = find(mh_txt, NF(mh_txt), *mode);
@@ -174,7 +176,7 @@ static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int p
 void mh_part(struct bmp *b, int rpm, char gear, const char *mode, int part)
 {
     static const struct mh_layout layout = { 60, 50, 0, 0, 0, 4000, MH_SHIFT, 0 };
-    mh_render(b, rpm, gear, mode, part, &layout);
+    mh_render(b, rpm, gear, mode, part, &layout, 0);
 }
 
 void mh_frame(struct bmp *b, int rpm, char gear, const char *mode)
@@ -183,7 +185,7 @@ void mh_frame(struct bmp *b, int rpm, char gear, const char *mode)
 }
 
 /* Reduce antialiasing shades on the F15 so flat colours encode into longer RLE runs. */
-static u32 f15_pixel(u32 c)
+static u32 f15_pixel(u32 c, int night)
 {
     const u32 red = (c >> 16) & 255, green = (c >> 8) & 255, blue = c & 255;
     if (!(c >> 24))
@@ -192,18 +194,23 @@ static u32 f15_pixel(u32 c)
         return 0xff000000u | MH_LIGHT_BLUE;
     if (red < 65)
         return 0;
-    if (red > green + 26 && red > blue + 26)
-        return 0xff000000u | (green > red / 2 ? MH_YELLOW : MH_RED);
+    if (red > green + 26 && red > blue + 26) {
+        if (green > red / 2)
+            return 0xff000000u | MH_YELLOW;
+        if (night && green * 8 >= red * 3 && blue * 5 < red)
+            return 0xff000000u | MH_ORANGE;
+        return 0xff000000u | MH_RED;
+    }
     return 0xff000000u | (red >= 175 ? MH_WHITE : MH_GREY);
 }
 
-void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode)
+void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode, int night)
 {
     enum { art_x = 10, art_y = 10, art_w = 274, art_h = 116 };
     static const struct mh_layout layout = { 67, 64, 18, 1, 1, 6800, 7500, 160 };
     static struct bmp m;
     int x, y;
-    mh_render(&m, rpm < 0 ? 0 : rpm, gear, mode, 0, &layout);
+    mh_render(&m, rpm < 0 ? 0 : rpm, gear, mode, 0, &layout, night);
     /* End the slant above the F15's lower-left projection cutoff. */
     bmp_rect(&m, 0, MH_FOOT_Y - 4, 31, MH_Y1, 0);
     bmp_rect(&m, 15, MH_FOOT_Y - 6, 29, MH_FOOT_Y - 4,
@@ -211,7 +218,7 @@ void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode)
     bmp_init(b, 286, 150, 0);
     for (y = 0; y < art_h; y++)
         for (x = 0; x < art_w; x++)
-            b->px[(y + art_y) * b->w + x + art_x] = f15_pixel(m.px[y * m.w + 8 + (x * 234) / art_w]);
+            b->px[(y + art_y) * b->w + x + art_x] = f15_pixel(m.px[y * m.w + 8 + (x * 234) / art_w], night);
 }
 
 /* Draw on the 286 x 150 surface, centred over the flat portion of the rev band. */

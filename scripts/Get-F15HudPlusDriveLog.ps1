@@ -1,35 +1,28 @@
 [CmdletBinding()]
-param(
-    [ValidatePattern('^[a-zA-Z0-9.:-]+$')][string]$HeadUnit = '169.254.199.99',
-    [ValidateRange(0, 120)][int]$WatchSeconds = 0
-)
+param([ValidatePattern('^[a-zA-Z0-9.:-]+$')][string]$HeadUnit = '169.254.199.99')
 
 $ErrorActionPreference = 'Stop'
-$log = Join-Path $PSScriptRoot 'F15-HUD-Plus-navigation.log'
+$log = Join-Path (Split-Path -Parent $PSScriptRoot) "F15-HUD-Plus-drive-diagnostic-$(Get-Date -Format yyyyMMdd-HHmmss).log"
 $remote = @'
-snapshot() {
-echo '=== Android Auto state ==='
-cat /dev/shmem/nbt-aad-state 2>/dev/null || :
-ls -l /var/opt/aa/kombi-nav /var/opt/aa/kombi-nav-anydist /dev/shmem/nbt-aad-kombi-nav.shown 2>/dev/null || :
-echo '=== Current Android Auto navigation events ==='
-for f in /dev/shmem/nbt-aad.log /mnt/umass*/nbt-aad.log; do
-    if [ -f "$f" ]; then
-        echo "=== $f ==="
-        grep -E 'Build:|nav status ch10|\[HudTerm\] (ready ->|factory-nav ->|offline ->)|\[KombiNav\] (SHOW|CLEAR|YIELD|HUD|cluster arrows|.*failed|.*refused)' "$f" |
-            tail -45 | sed "s/ | road .*$//"
-    fi
-done
-echo '=== Factory guidance ==='
-grep '^nav ' /dev/shmem/hudplus-car 2>/dev/null || :
-echo '=== End ==='
-}
-snapshot
-if [ WATCH_SECONDS -gt 0 ]; then
-    sleep WATCH_SECONDS
-    snapshot
+P=/var/opt/hmi/data/ID5/Plugins/HUDPlus
+if [ ! -f "$P/HUDPlus.manifest" ]; then
+    P=/var/opt/hmi/data/ID5/HUDPlusUninstalled
+    test -f "$P/HUDPlus.manifest" || { echo 'No HUD Plus installation or uninstall backup found.'; exit 2; }
 fi
+date -u
+echo '=== Worker PID and current vehicle state ==='
+for f in /dev/shmem/hudplus.pid /dev/shmem/hudplus-car; do
+    if [ -r "$f" ]; then echo "=== $f ==="; cat "$f"; fi
+done
+echo '=== Drive logs, oldest first ==='
+for f in "$P/events.old.log" "$P/events.log"; do
+    if [ -r "$f" ]; then echo "=== $f ==="; cat "$f"; fi
+done
+for f in /dev/shmem/hudplus-plugin.log /dev/shmem/hudplus.log; do
+    if [ -r "$f" ]; then echo "=== $f ==="; tail -200 "$f"; fi
+done
+echo '=== Complete ==='
 '@
-$remote = $remote.Replace('WATCH_SECONDS', [string]$WatchSeconds)
 $shell = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; esac; exec "$@" /bin/ksh -c ' +
     ("'" + $remote.Replace([string][char]13, '').Replace("'", "'\''") + "'")
 $options = @(

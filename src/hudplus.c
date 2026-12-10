@@ -1526,7 +1526,7 @@ static int run_stages(void)
  * on flash (at most ~32 KB), so a hiccup can be looked at after the next reboot. */
 
 struct svc_cfg {
-    int on, rpm, sport, manual, aa_session_priority;
+    int on, rpm, sport, manual, aa_session_priority, shift_indicator, night;
     struct sl_car car;
     struct sl_map map;
 };
@@ -1654,9 +1654,12 @@ static int read_small(const char *path, char *b, int cap)
 
 static void svc_read(struct svc_cfg *c)
 {
+    static int night_active;
     char p[200], b[512];
     snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_ON);
     c->on = read_small(p, b, sizeof b) >= 0;
+    snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_SHIFT_INDICATOR_OFF);
+    c->shift_indicator = read_small(p, b, sizeof b) < 0;
     snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_SPORT);
     c->sport = read_small(p, b, sizeof b) >= 0;
     snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_MANUAL);
@@ -1672,6 +1675,10 @@ static void svc_read(struct svc_cfg *c)
     sl_map_parse(&c->map, b);
     read_small(SLP_CAR, b, sizeof b);
     sl_car_parse(&c->car, b);
+    if (c->car.v[SLP_CAR_DAY_NIGHT] == SLP_DAY_NIGHT_DAY || c->car.v[SLP_CAR_DAY_NIGHT] == SLP_DAY_NIGHT_NIGHT)
+        night_active = c->car.v[SLP_CAR_DAY_NIGHT] == SLP_DAY_NIGHT_NIGHT;
+    snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_NIGHT);
+    c->night = night_active && read_small(p, b, sizeof b) >= 0;
 }
 
 /* one worker at a time: the pid file names a live other one -> 0 */
@@ -3467,6 +3474,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
     u32 recovery_wait_us = 0;
     u16 visible = 21;
     int shift_light_stage = 0;
+    int night = service && service->night;
     int highest_light_stage = 0, peak_rpm = -1, shift_at_peak = 0;
     int logged_most = -2, logged_cds = -2, logged_35up = -2;
     char gear = '-';
@@ -3527,11 +3535,12 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
 #endif
         gear = f15_sport_gear(&car);
         mode = f15_sport_mode(&car);
-        mh_f15_frame(&g_bmp, rpm, gear, mode);
+        mh_f15_frame(&g_bmp, rpm, gear, mode, night);
         if (service) {
             peak_rpm = rpm;
             shift_at_peak = service->rpm;
-            shift_light_stage = f15_shift_light_stage(rpm, service->rpm, 0);
+            if (service->shift_indicator)
+                shift_light_stage = f15_shift_light_stage(rpm, service->rpm, 0);
             if (shift_light_stage)
                 mh_f15_shift_light(&g_bmp, shift_light_y, shift_light_stage);
         }
@@ -3601,6 +3610,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
         if (sport) {
             int next_rpm = f15_sport_rpm(rpm_step);
             const u32 since_update = g_alive_us - updated;
+            const int next_night = service && service->night;
             int next_light_stage = shift_light_stage;
             char next_gear;
             const char *next_mode;
@@ -3620,9 +3630,10 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                     peak_rpm = next_rpm;
                     shift_at_peak = service->rpm;
                 }
-                if (rpm < service->rpm || next_rpm < service->rpm)
+                if (!service->shift_indicator || rpm < service->rpm || next_rpm < service->rpm)
                     shift_flash_since = g_alive_us;
-                next_light_stage = f15_shift_light_stage(next_rpm, service->rpm, g_alive_us - shift_flash_since);
+                next_light_stage = service->shift_indicator ?
+                    f15_shift_light_stage(next_rpm, service->rpm, g_alive_us - shift_flash_since) : 0;
             }
             if (!service && (logged_most != g_f15_mode_raw || logged_cds != car.v[0] || logged_35up != car.v[1])) {
                 logged_most = g_f15_mode_raw;
@@ -3631,14 +3642,14 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                 OUTF("F15 profile source: MOST %d, CDS %d, CDS 35up %d -> '%s'\n", logged_most, logged_cds, logged_35up, next_mode);
             }
             if (recovery_wait_us ? since_update >= recovery_wait_us :
-                next_gear != gear || !streq(next_mode, mode) ||
+                next_gear != gear || !streq(next_mode, mode) || next_night != night ||
                 ((next_light_stage != shift_light_stage || next_rpm != rpm) && since_update >= rpm_interval)) {
                 u32 clear_at, upload_at, replied_at;
                 const int most_gear = g_f15_gear_raw;
                 const u16 hidden = visible == 21 ? 22 : 21;
                 const u16 target = recovery_wait_us ? hidden : visible;
                 updated = g_alive_us;
-                mh_f15_frame(&g_bmp, next_rpm, next_gear, next_mode);
+                mh_f15_frame(&g_bmp, next_rpm, next_gear, next_mode, next_night);
                 if (next_light_stage)
                     mh_f15_shift_light(&g_bmp, shift_light_y, next_light_stage);
                 clear_at = now_us();
@@ -3707,6 +3718,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                 rpm = next_rpm;
                 gear = next_gear;
                 mode = next_mode;
+                night = next_night;
                 shift_light_stage = next_light_stage;
                 if (next_light_stage > highest_light_stage)
                     highest_light_stage = next_light_stage;

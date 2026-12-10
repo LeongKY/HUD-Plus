@@ -17,6 +17,9 @@
       <hmiAction id="24" target="300" />
       <raAction id="25" />
       <raAction id="26" />
+      <raAction id="27" />
+      <raAction id="28" />
+      <hmiAction id="29" target="400" />
       <raAction id="31" />
       <raAction id="32" />
       <raAction id="33" />
@@ -42,6 +45,8 @@
       <raBoolModel id="53" />
       <raBoolModel id="55" />
       <raBoolModel id="56" />
+      <raBoolModel id="57" />
+      <raBoolModel id="58" />
       <raBoolModel id="61" />
       <raBoolModel id="62" />
       <raBoolModel id="63" />
@@ -61,14 +66,17 @@
       <raBoolModel id="77" />
       <raBoolModel id="78" />
       <raBoolModel id="79" />
+      <imageIdModel id="80" imageId="55001" />
     </models>
     <hmiStates>
       <hmiState id="100" text="HUD Plus">
         <components>
           <checkbox id="151" action="21" model="51" text="HUD+ Enable" />
+          <checkbox id="159" action="27" model="57" text="Shift Indicator" />
           <button id="152" action="22" text="Shift point" />
+          <button id="154" action="29" text="HUD Style" />
           <checkbox id="153" action="23" model="53" text="Only in SPORT and SPORT+" />
-          <radiobutton id="155" action="25" model="55" text="HUD: Rev band" />
+          <checkbox id="160" action="28" model="58" text="Night mode" />
           <button id="157" action="24" text="About" />
           <label id="158" text="V1.0.5">
             <properties><property id="2" value="false" /></properties>
@@ -101,20 +109,44 @@
       <hmiState id="300" parentId="100" text="About">
         <properties><property id="24" value="3" /></properties>
         <components>
-          <label id="301" text="HUD Plus for BMW F15">
+          <label id="301" text="HUD Plus for BMW ID6">
             <properties><property id="2" value="false" /></properties>
           </label>
-          <label id="302" text="For NBT Evo iDrive">
+          <label id="305" text="Developed by LeongKY">
             <properties><property id="2" value="false" /></properties>
           </label>
-          <label id="303" text="Full-width rev band">
-            <properties><property id="2" value="false" /></properties>
-          </label>
-          <label id="304" text="Gear and driving mode">
-            <properties><property id="2" value="false" /></properties>
-          </label>
-          <label id="305" text="Developed by @LeongKY">
-            <properties><property id="2" value="false" /></properties>
+        </components>
+      </hmiState>
+      <hmiState id="400" parentId="100" text="HUD Style">
+        <components>
+          <!-- 1440 px row: 48 px margins, 432 px tiles, 24 px gaps. Columns start at 48, 504, and 960. -->
+          <button id="155" action="25" text=" ">
+            <properties>
+              <property id="9" value="432" />
+              <property id="10" value="260" />
+              <property id="20" value="48" />
+              <property id="21" value="64" />
+            </properties>
+          </button>
+          <image id="401" model="80">
+            <properties>
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+              <property id="9" value="352" />
+              <property id="10" value="136" />
+              <property id="20" value="88" />
+              <property id="21" value="92" />
+            </properties>
+          </image>
+          <label id="402" text="Rev band">
+            <properties>
+              <property id="2" value="false" />
+              <property id="9" value="432" />
+              <property id="10" value="64" />
+              <property id="17" value="4" />
+              <property id="20" value="48" />
+              <property id="21" value="242" />
+            </properties>
           </label>
         </components>
       </hmiState>

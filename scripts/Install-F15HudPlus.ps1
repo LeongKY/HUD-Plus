@@ -7,12 +7,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$worker = Join-Path $PSScriptRoot 'out/f15-hud-plus/hudplus-worker.so'
-$plugin = Join-Path $PSScriptRoot 'out/f15-hud-plus/libHUDPlus.so'
-$log = Join-Path $PSScriptRoot "F15-HUD-Plus-$($Action.ToLowerInvariant()).log"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$worker = Join-Path $repoRoot 'out/f15-hud-plus/hudplus-worker.so'
+$plugin = Join-Path $repoRoot 'out/f15-hud-plus/libHUDPlus.so'
+$log = Join-Path $repoRoot "F15-HUD-Plus-$($Action.ToLowerInvariant()).log"
 $payload = $null
 $workerSize = 0
 $pluginSize = 0
+$imageDbSize = 0
 if ($Action -in 'Install','Update','TestWorker') {
     $workerSize = (Get-Item -LiteralPath $worker).Length
     if ($Action -eq 'TestWorker') {
@@ -21,8 +23,20 @@ if ($Action -in 'Install','Update','TestWorker') {
         $workerBytes = [IO.File]::ReadAllBytes($worker)
         $pluginBytes = [IO.File]::ReadAllBytes($plugin)
         $pluginSize = $pluginBytes.Length
-        $payload = Join-Path $PSScriptRoot ('hud-plus-upload-' + [Guid]::NewGuid().ToString('N') + '.bin')
-        [IO.File]::WriteAllBytes($payload, [byte[]]($pluginBytes + $workerBytes))
+        Add-Type -AssemblyName System.IO.Compression
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $images = [IO.MemoryStream]::new()
+        try {
+            $archive = [IO.Compression.ZipArchive]::new($images, [IO.Compression.ZipArchiveMode]::Create, $true)
+            try {
+                $file = Join-Path $repoRoot 'plugin/images/55001.png'
+                $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file, '55001.png')
+            } finally { $archive.Dispose() }
+            $imageDb = $images.ToArray()
+        } finally { $images.Dispose() }
+        $imageDbSize = $imageDb.Length
+        $payload = Join-Path $repoRoot ('hud-plus-upload-' + [Guid]::NewGuid().ToString('N') + '.bin')
+        [IO.File]::WriteAllBytes($payload, [byte[]]($pluginBytes + $workerBytes + $imageDb))
     }
 }
 
@@ -149,11 +163,13 @@ Install|Update)
     mkdir "$W/stage"
     if [ -n "$current" ]; then cp -pR "$current/." "$W/stage/"; fi
     # The copied libraries can still be mapped by iDrive. Replace only the staged copies.
-    rm -f "$W/stage/libHUDPlus.so" "$W/stage/hudplus-worker.so"
+    rm -f "$W/stage/libHUDPlus.so" "$W/stage/hudplus-worker.so" "$W/stage/HUDPlus_ALL_Images.zip"
     dd if="$W/payload" of="$W/stage/libHUDPlus.so" bs=1 count=PLUGIN_SIZE 2>/dev/null
-    dd if="$W/payload" of="$W/stage/hudplus-worker.so" bs=1 skip=PLUGIN_SIZE 2>/dev/null
+    dd if="$W/payload" of="$W/stage/hudplus-worker.so" bs=1 skip=PLUGIN_SIZE count=WORKER_SIZE 2>/dev/null
+    dd if="$W/payload" of="$W/stage/HUDPlus_ALL_Images.zip" bs=1 skip=IMAGE_DB_OFFSET 2>/dev/null
     test "$(wc -c < "$W/stage/libHUDPlus.so")" -eq PLUGIN_SIZE
     test "$(wc -c < "$W/stage/hudplus-worker.so")" -eq WORKER_SIZE
+    test "$(wc -c < "$W/stage/HUDPlus_ALL_Images.zip")" -eq IMAGE_DB_SIZE
     /bin/cat > "$W/stage/HUDPlus.manifest" <<'HUDPLUS_MANIFEST'
 MANIFEST_XML
 HUDPLUS_MANIFEST
@@ -166,7 +182,7 @@ HUDPLUS_MENU
     grep '<name>HUDPlus</name>' "$W/stage/HUDPlus.manifest" >/dev/null
     grep 'id="158" text="V1.0.5"' "$W/stage/HUDPlus.xml" >/dev/null
     chmod 755 "$W/stage" "$W/stage/libHUDPlus.so" "$W/stage/hudplus-worker.so"
-    chmod 644 "$W/stage/HUDPlus.manifest" "$W/stage/HUDPlus.xml"
+    chmod 644 "$W/stage/HUDPlus.manifest" "$W/stage/HUDPlus.xml" "$W/stage/HUDPlus_ALL_Images.zip"
     if [ 'AA_SESSION_PRIORITY' = 1 ]; then : > "$W/stage/aa-session-priority"; fi
     if [ -n "$current" ]; then
         if [ -e "$U" ]; then
@@ -233,14 +249,16 @@ finish
 trap - 0
 restart_idrive
 '@
-$manifest = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'plugin/HUDPlus.manifest')).TrimEnd()
-$menu = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'plugin/HUDPlus.xml')).TrimEnd()
+$manifest = [IO.File]::ReadAllText((Join-Path $repoRoot 'plugin/HUDPlus.manifest')).TrimEnd()
+$menu = [IO.File]::ReadAllText((Join-Path $repoRoot 'plugin/HUDPlus.xml')).TrimEnd()
 $remote = $remote.Replace('HUDPLUS_OPERATION', $Action).
     Replace('AA_SESSION_PRIORITY', [string][int]$AASessionPriority.IsPresent).
     Replace('RESTART_IDRIVE', [string][int]$Restart.IsPresent).
-    Replace('PAYLOAD_SIZE', [string]($pluginSize + $workerSize)).
+    Replace('PAYLOAD_SIZE', [string]($pluginSize + $workerSize + $imageDbSize)).
     Replace('PLUGIN_SIZE', [string]$pluginSize).
     Replace('WORKER_SIZE', [string]$workerSize).
+    Replace('IMAGE_DB_OFFSET', [string]($pluginSize + $workerSize)).
+    Replace('IMAGE_DB_SIZE', [string]$imageDbSize).
     Replace('MANIFEST_XML', $manifest).
     Replace('MENU_XML', $menu)
 

@@ -2,7 +2,7 @@
 # Builds the head-unit files into out/ (ARMv7, QNX 6.5, freestanding, clang + ld.lld only, no QNX SDK), checks every
 # library's imports, and runs the host tests (Linux or Mac). See NOTICE for attribution.
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 CF=(-target armv7-none-eabi -march=armv7-a -mfloat-abi=soft -ffreestanding -fPIC -Os -mno-unaligned-access
     -fvisibility=hidden -fno-unwind-tables -fno-asynchronous-unwind-tables -nostdlib
@@ -11,7 +11,7 @@ LLD=${LLD:-$(command -v ld.lld)} || { echo "ld.lld not found"; exit 1; }
 LD=($LLD -shared -z max-page-size=4096 -z common-page-size=4096 -z norelro -z noseparate-code --no-rosegment
     --hash-style=sysv --no-eh-frame-hdr -z nognustack --allow-shlib-undefined)
 NM=${NM:-$(command -v llvm-nm || command -v nm)}
-rm -rf out && mkdir -p out/stubs out/plugin
+mkdir -p out/stubs out/plugin
 echo > out/stubs/empty.c
 clang "${CF[@]}" -x c -c out/stubs/empty.c -o out/stubs/empty.o
 "${LD[@]}" -soname libc.so.3 -o out/stubs/libc.so.3 out/stubs/empty.o
@@ -57,6 +57,7 @@ exported=$($NM -D --defined-only out/plugin/libHUDPlus.so | awk '{print $NF}' | 
 [ "$exported" = "pluginAppInfo" ] || { echo "libHUDPlus.so must export only pluginAppInfo:"; echo "$exported"; bad=1; }
 [ $bad = 0 ] || exit 1
 cp plugin/HUDPlus.manifest plugin/HUDPlus.xml out/plugin/
+python3 -m zipfile -c out/plugin/HUDPlus_ALL_Images.zip plugin/images/55001.png
 python3 -I tests/test_plugin.py plugin/HUDPlus.xml plugin/HUDPlus.manifest src/hudplus_plugin_ids.h src/hudplus_plugin.cpp | tail -1
 
 # host tests

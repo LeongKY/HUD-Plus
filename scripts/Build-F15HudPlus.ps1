@@ -5,6 +5,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
 $env:QNX_HOST = Join-Path $SdkRoot 'host/win32/x86'
 $env:QNX_TARGET = Join-Path $SdkRoot 'target/qnx6'
 $bin = Join-Path $env:QNX_HOST 'usr/bin'
@@ -13,7 +14,7 @@ $gxx = Join-Path $bin 'ntoarmv7-g++.exe'
 $ld = Join-Path $bin 'ntoarmv7-ld.exe'
 $nm = Join-Path $bin 'ntoarmv7-nm.exe'
 $output = if ($ShiftLightPreview) { 'out/f15-shift-light-preview' } else { 'out/f15-hud-plus' }
-$build = Join-Path $PSScriptRoot $output
+$build = Join-Path $repoRoot $output
 $scratch = Join-Path $build 'intermediate'
 $lib = Join-Path $env:QNX_TARGET 'armle-v7/lib'
 $cpu = @('-march=armv7-a', '-mfloat-abi=soft')
@@ -28,7 +29,7 @@ $linkFlags = @('-shared', '-z', 'max-page-size=4096', '-z', 'common-page-size=40
 
 $objects = foreach ($name in 'qnx','dsi','hud','logic','stages','gate','util','sporthud','bitmap','tvhud','mhud','hudplus') {
     $object = Join-Path $scratch "$name.o"
-    & $gcc @flags -c (Join-Path $PSScriptRoot "src/$name.c") -o $object
+    & $gcc @flags -c (Join-Path $repoRoot "src/$name.c") -o $object
     if ($LASTEXITCODE) { throw "QNX compilation failed for $name." }
     $object
 }
@@ -45,7 +46,7 @@ if ($ShiftLightPreview) {
 $plugin = Join-Path $build 'libHUDPlus.so'
 $pluginObject = Join-Path $scratch 'hudplus_plugin.o'
 $cppFlags = $flags | Where-Object { $_ -ne '-std=gnu99' }
-& $gxx @cppFlags -fno-exceptions -fno-rtti -Wno-unused-parameter -c (Join-Path $PSScriptRoot 'src/hudplus_plugin.cpp') -o $pluginObject
+& $gxx @cppFlags -fno-exceptions -fno-rtti -Wno-unused-parameter -c (Join-Path $repoRoot 'src/hudplus_plugin.cpp') -o $pluginObject
 if ($LASTEXITCODE) { throw 'HUD Plus iDrive plugin compilation failed.' }
 
 # Link against the firmware library names without bundling BMW libraries.
