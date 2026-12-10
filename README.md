@@ -62,3 +62,7 @@ Factory guidance and Android Auto take priority. The rev band returns after guid
 ## License
 
 The HUD worker, renderers, and deployment scripts use the MIT License. The iDrive menu plugin and the compiled `libHUDPlus.so` use PolyForm Noncommercial 1.0.0. [MIT terms](LICENSE) · [Plugin license](LICENSES/PolyForm-Noncommercial-1.0.0.txt) · [Upstream notices](NOTICE)
+
+## Support HUD Plus
+
+If you’d like to support the project, you can make an optional donation. [Buy LeongKY a coffee](https://buymeacoffee.com/leongky)
