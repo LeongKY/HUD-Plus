@@ -1,8 +1,8 @@
 # HUD Plus
 
-**Rev band and Minimal styles for the factory BMW F15 and F30 windshield HUD on NBT Evo ID6.**
+**Rev band and Minimal styles for the factory BMW windshield HUD on NBT Evo ID6.**
 
-[Compatibility](#compatibility) · [Build](#build) · [Install](#install-update-or-remove) · [Diagnostics](#navigation-and-diagnostics) · [Credits](#credits) · [Changelog](CHANGELOG.md)
+[Compatibility](#compatibility) · [Build](#build) · [Install](#install-update-or-remove) · [Diagnostics](#navigation-and-diagnostics) · [Credits](#credits) · [Changelog](CHANGELOG.md) · [Disclaimer](docs/DISCLAIMER.md)
 
 ## HUD styles
 
@@ -33,7 +33,7 @@ The first command builds the F15 into `out/f15-hud-plus`. The second builds the 
 
 ## Install, update or remove
 
-> **Disclaimer.** Use HUD Plus at your own risk. Install, update, configure, and test it only while parked. HUD Plus is provided as is, without warranty.
+> **Disclaimer.** Use HUD Plus at your own risk. Install, configure, update, and test it only while parked. HUD Plus is provided as is, without warranty. [Full disclaimer](docs/DISCLAIMER.md)
 
 Keep the car parked with iDrive on and ENET connected. The scripts use Windows OpenSSH and ask for the head unit's SSH password. Pass `-HeadUnit` if your ENET address differs from the script default.
 
@@ -43,7 +43,6 @@ Keep the car parked with iDrive on and ENET connected. The scripts use Windows O
 | Update HUD Plus | Run the matching installer with `-Action Update` | Retains the connector, settings, and logs and saves the previous app for `-Action RestoreUpdate`. |
 | Uninstall HUD Plus | Run the matching installer with `-Action Uninstall` | Moves HUD Plus out of the plugin directory. Settings and logs are saved in `/var/opt/hmi/data/ID5/HUDPlusUninstalled`. |
 | Restore after uninstall | Run the matching installer with `-Action Restore` | Returns the saved HUD Plus installation to iDrive. |
-| Replace ShiftLight on F30 | `.\scripts\Install-F30HudPlus.cmd -Action ReplaceShiftLight` | Turn ShiftLight off first. The installer saves it so `-Action RestoreShiftLight` can restore it. |
 
 Turn **HUD+ Enable** off before updating, uninstalling or restoring an installed copy. Restart iDrive after any menu change, then verify that **HUD Plus** opens before enabling it. For a worker-only test, run the matching installer with `-Action TestWorker`. Pass `-TestWorkerPath` to select a separate test build and use `-Action RestoreWorker` to roll it back.
 
