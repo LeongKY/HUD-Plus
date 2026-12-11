@@ -50,6 +50,16 @@
 #include "tvhud.h"
 #include "mhud.h"
 
+#if defined(F15_REV_BAND_REFRESH_TEST)
+#define F15_REV_BAND_REFRESH_MS 110u
+#elif defined(F15_HUD_PLUS_WORKER) && !defined(F15_SHIFT_LIGHT_PREVIEW) && !defined(F30_HUD_LAYOUT_PREVIEW) && !defined(F30_HUD_PLUS_WORKER)
+#define F15_REV_BAND_REFRESH_MS 200u
+#define F15_REV_BAND_RECOVERY
+#endif
+#if defined(F15_REV_BAND_RECOVERY_TEST) && !defined(F15_REV_BAND_RECOVERY)
+#define F15_REV_BAND_RECOVERY
+#endif
+
 #define ROUTE_FILE "/var/iap/pps/routeguidance"
 #define HUD_KEY 0x8200
 
@@ -1527,7 +1537,7 @@ static int run_stages(void)
 
 struct svc_cfg {
     int on, rpm, sport, manual, aa_session_priority, shift_indicator, night, minimal;
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
     int rev_suspended;
 #endif
     struct sl_car car;
@@ -3235,7 +3245,7 @@ static int f15_sport_rpm(int step)
     return g_bc_rpm / step * step;
 }
 
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
 static volatile int g_f15_sampled_rpm = -1;
 static volatile u32 g_f15_sampled_at;
 
@@ -3255,7 +3265,7 @@ static void *f15_rpm_sampler(void *unused)
 
 static int f15_display_rpm(const struct svc_cfg *service, int step)
 {
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
     if (service) {
         const u32 sampled_at = g_f15_sampled_at;
         SL_BARRIER();
@@ -3502,14 +3512,14 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
     const int hide_bar = sport || env_num("SP_F15_NO_BAR", 0, 0, 1);
     const int rpm_step = in_place ? 50 : 100;
     const u32 rpm_interval = in_place ? 90000u : 125000u;
-#ifdef F15_REV_BAND_REFRESH_TEST
-    const u32 rev_band_interval = service ? 110000u : rpm_interval;
+#ifdef F15_REV_BAND_REFRESH_MS
+    const u32 rev_band_interval = service ? F15_REV_BAND_REFRESH_MS * 1000u : rpm_interval;
     u32 last_rev_band_reject = 0;
 #else
     const u32 rev_band_interval = rpm_interval;
 #endif
     const u32 recovery_delay_us = 120000u, recovery_backoff_us = 1000000u;
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
     const u32 rev_recovery_limit = 2000000u, rev_probe_interval = 2000000u;
     u32 rev_recovery_since = 0, rev_probe_at = 0;
 #endif
@@ -3601,7 +3611,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
         if (minimal)
             mh_f15_minimal_frame(&g_bmp, gear, mode, night);
         else {
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
             if (service && service->rev_suspended)
                 rpm = -1;
 #endif
@@ -3666,12 +3676,17 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
         out("F15 pattern active for 20 seconds: two left marks, centre tick, one right mark\n");
     if (in_place)
         out("F15 sport refresh: replace bitmap ID 1 in place\n");
-#ifdef F15_REV_BAND_REFRESH_TEST
-    if (service)
-        svc_event("HUD Plus Rev band refresh test: RPM-only minimum 110 ms; 06 07 retries logged every 10 s while failing");
+#ifdef F15_REV_BAND_REFRESH_MS
+    if (service) {
+        char message[128];
+        snprintf(message, sizeof message,
+                 "HUD Plus Rev band refresh: RPM-only minimum %u ms; 06 07 retries logged every 10 s while failing",
+                 F15_REV_BAND_REFRESH_MS);
+        svc_event(message);
+    }
 #endif
     start = updated = shift_flash_since = now_us();
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
     rev_probe_at = start;
     if (service && service->rev_suspended && !minimal)
         svc_event("HUD Plus rebuilt Rev band with gear and mode; live RPM artwork paused");
@@ -3703,7 +3718,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
             }
             next_gear = f15_sport_gear(&car);
             next_mode = f15_sport_mode(&car);
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
             if (service && recovery_wait_us && !minimal &&
                 (next_minimal || g_alive_us - rev_recovery_since >= rev_recovery_limit)) {
                 service->rev_suspended = !next_minimal;
@@ -3766,7 +3781,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                     hud_remove_all(&clear, target);
                 if (write_hidden || !in_place) {
                     if (hud_send(&clear, 1000, 0, 0) != HUD_OP_RESULTACK) {
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
                         if (restore_rev) {
                             svc_event("HUD Plus Rev band restore probe could not clear the hidden surface");
                             continue;
@@ -3799,7 +3814,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                     rejected = op == HUD_OP_ERRORACK && g_bitmap_reply_len == 4 &&
                                g_bitmap_reply[0] == 0 && g_bitmap_reply[1] == target &&
                                g_bitmap_reply[2] == 0x06 && g_bitmap_reply[3] == 0x07;
-#ifdef F15_REV_BAND_REFRESH_TEST
+#ifdef F15_REV_BAND_REFRESH_MS
                     if (service && !next_minimal) {
                         phase = recovery_wait_us ? "Rev band hidden refresh" : "Rev band refresh";
                         if (rejected && (log_failure || replied_at - last_rev_band_reject >= 10000000u)) {
@@ -3808,7 +3823,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                         }
                     }
 #endif
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
                     if (restore_rev) {
                         if (!rejected || replied_at - last_rev_band_reject >= 10000000u) {
                             last_rev_band_reject = replied_at;
@@ -3828,7 +3843,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                         continue;
                     }
                     if (service && rejected) {
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
                         rev_recovery_since = replied_at;
 #endif
                         updated = replied_at;
@@ -3850,7 +3865,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                     snprintf(message, sizeof message, "HUD Plus C05 refresh recovered by swapping handle %u to %u",
                              (unsigned)visible, (unsigned)target);
                     svc_event(message);
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
                     if (restore_rev) {
                         service->rev_suspended = 0;
                         svc_event("HUD Plus restored live Rev band RPM artwork");
@@ -6074,7 +6089,7 @@ static int run_f15_hud_plus(void)
 {
     struct svc_cfg cfg;
     int last_status = SV_READY, aa_route_seen = 0;
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
     int failed_rev_rebuilds = 0;
 #endif
     const u32 startup_quiet_us = 400000u, unknown_nav_quiet_us = 1000000u, recovery_quiet_us = 5000000u;
@@ -6086,7 +6101,7 @@ static int run_f15_hud_plus(void)
     if (!svc_claim())
         return 0;
     svc_read(&cfg);
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
     cfg.rev_suspended = 0;
 #endif
     if (!cfg.on) {
@@ -6098,7 +6113,7 @@ static int run_f15_hud_plus(void)
         unlink(SLP_PID);
         return 10;
     }
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
     {
         int sampler;
         if (pthread_create(&sampler, 0, f15_rpm_sampler, 0) != 0) {
@@ -6107,7 +6122,7 @@ static int run_f15_hud_plus(void)
             unlink(SLP_PID);
             return 10;
         }
-        svc_event("HUD Plus Rev band recovery test: independent RPM sampling, 2 s recovery deadline");
+        svc_event("HUD Plus Rev band recovery: independent RPM sampling, 2 s recovery deadline");
     }
 #endif
     clear_since = now_us();
@@ -6169,7 +6184,7 @@ static int run_f15_hud_plus(void)
                 continue;
             }
 #endif
-#ifdef F15_REV_BAND_RECOVERY_TEST
+#ifdef F15_REV_BAND_RECOVERY
             if (status == SV_REV_REBUILD) {
                 failed_rev_rebuilds = 0;
                 quiet_us = startup_quiet_us;
