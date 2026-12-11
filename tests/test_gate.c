@@ -95,6 +95,14 @@ int main(void)
     CHECK(sl_text_int("11792494 0 0 0 0", 0) == 11792494, "full QNX process ID");
     CHECK(sl_text_int("9999999999999999", -1) == -1, "out-of-range numbers are rejected");
 
+    CHECK(sl_carplay_route_state("@routeguidance\nroute_state:n:1\ncurrent_road::Example\n\0\0") == 1,
+          "shared-memory guidance record with NUL padding");
+    CHECK(sl_carplay_route_state("route_state:n:0\n") == 0, "connected with no route");
+    CHECK(sl_carplay_route_state("route_state:n:2\n") == 2, "arrived at the destination");
+    CHECK(sl_carplay_route_state("route_state:n:5") == 5, "recalculating in a record without a trailing newline");
+    CHECK(sl_carplay_route_state("route_state:n:\nmaneuver_index:n:0\n") == -1, "incomplete route state stays unknown");
+    CHECK(sl_carplay_route_state("current_road::route_state:n:0\n") == -1, "road text cannot stand in for route state");
+
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

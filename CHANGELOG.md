@@ -8,6 +8,7 @@
 - Added a separate F30 build with Rev band and Minimal layouts fitted to the 250 × 116 factory HUD surfaces.
 - F30 Rev band uses a cropped overlay for live RPM and the shift indicator, with separate updates for gear and drive mode. F30 Minimal uses double buffering.
 - Verified both styles on a parked 2016 BMW 330e (F30), including live RPM, shift-light, gear, and drive-mode changes. See the [car compatibility list](docs/COMPATIBILITY.md).
+- Fixed CarPlay navigation overlap on the F15 and F30. HUD Plus hides during active guidance and returns after the route ends.
 
 ## 1.0.5
 

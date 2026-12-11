@@ -55,6 +55,23 @@ static const char *next_line(const char *p)
     return *p ? p + 1 : p;
 }
 
+int sl_carplay_route_state(const char *text)
+{
+    static const char key[] = "route_state:n:";
+    const char *line;
+    for (line = text; *line; line = next_line(line)) {
+        const char *value = line, *k = key;
+        int state;
+        while (*k && *value == *k) {
+            value++;
+            k++;
+        }
+        if (!*k && read_num(&value, &state) && (*value == '\n' || *value == '\r' || !*value))
+            return state;
+    }
+    return -1;
+}
+
 void sl_car_parse(struct sl_car *c, const char *text)
 {
     const char *p = text;

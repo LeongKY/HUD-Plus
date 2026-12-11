@@ -34,7 +34,7 @@
  *
  * Read-only towards the car's computers: it listens to the rpm and day/night broadcasts; the only requests it can send
  * are OBD 01 0C to the DME (fallback) and one property Get of 05.00 C31. The only HUD calls are the ones
- * hud_call_ok() allows. It never draws while a CarPlay route guides (/var/iap/pps/routeguidance exists) or while another
+ * hud_call_ok() allows. It never draws while a CarPlay route guides or while another
  * client draws on 82/00 (the BMW navigation: drawing calls that are not ours, as st1ng's hud.h detects them); it then
  * stops at once without touching the HUD.
  */
@@ -60,7 +60,8 @@
 #define F15_REV_BAND_RECOVERY
 #endif
 
-#define ROUTE_FILE "/var/iap/pps/routeguidance"
+#define ROUTE_FILE "/dev/shmem/carplaymenu-routeguidance"
+#define ROUTE_FILE_LEGACY "/var/iap/pps/routeguidance"
 #define HUD_KEY 0x8200
 
 static volatile int g_stop, g_stop_sig;
@@ -866,32 +867,35 @@ static int clear_hud(void)
     return hud_seq(c, k, "clear");
 }
 
-/* A CarPlay route guiding, as st1ng's HUD client decides it: librghook's file says route_state 1 (route active),
-   5 (recalculating) or 6 (heading to the route). The file also exists with route_state 0 while a guidance app such as
-   Waze is open without a route (car, 2026-11-19). There but unreadable: treated as guiding. */
+/* CarPlay Advanced moved its PPS record to shared memory in 1.4.4. States 3/4 can keep its last picture visible,
+   as can a brief state 0 after guidance. An idle phone or an arrived route can leave the record in place. */
 static int route_active(void)
 {
-    static const char key[] = "route_state:n:";
+    static u32 last_guidance;
     char b[512];
-    long n, i, k;
+    long n;
     int fd = open(ROUTE_FILE, QNX_O_RDONLY), rs = -1;
     if (fd < 0)
+        fd = open(ROUTE_FILE_LEGACY, QNX_O_RDONLY);
+    if (fd < 0) {
+        last_guidance = 0;
         return 0;
+    }
     n = read(fd, b, sizeof b - 1);
     close(fd);
-    if (n <= 0)
-        return 1;
-    b[n] = 0;
-    for (i = 0; i + (long)sizeof key - 1 <= n && rs < 0; i++) {
-        for (k = 0; key[k] && b[i + k] == key[k]; k++)
-            ;
-        if (!key[k]) {
-            rs = 0;
-            for (k = i + (long)sizeof key - 1; b[k] >= '0' && b[k] <= '9' && rs < 1000; k++)
-                rs = rs * 10 + (b[k] - '0');
-        }
+    if (n > 0) {
+        b[n] = 0;
+        rs = sl_carplay_route_state(b);
     }
-    return rs < 0 || rs == 1 || rs == 5 || rs == 6;
+    if (rs == 1 || (rs >= 3 && rs <= 6)) {
+        last_guidance = now_us() | 1u;
+        return 1;
+    }
+    if (rs == 0 && last_guidance && us_since(last_guidance, now_us()) < 8000000u)
+        return 1;
+    if (rs >= 0)
+        last_guidance = 0;
+    return rs < 0;
 }
 
 static int start_client(int need_hud)
@@ -3894,9 +3898,14 @@ done:
     else if (result != SV_STOP && result != SV_REV_REBUILD)
         result = SV_FAIL;
     if (touched && service) {
-        /* Once another client writes, it owns the shared frame and bitmaps. */
-        if (!g_foreign && result != SV_AA && frame_visible) {
-            if (result == SV_NAV || result == SV_ROUTE) {
+        if (frame_visible && result == SV_ROUTE) {
+            struct hud_call hide;
+            /* Hide the selected junction bitmap and let CarPlay control the navigation frame. */
+            hud_vis(&hide, visible, 0);
+            op = hud_send(&hide, 1000, 0, 0);
+            OUTF("HUD Plus bitmap %u hidden for CarPlay: result %d\n", (unsigned)visible, op);
+        } else if (!g_foreign && result != SV_AA && frame_visible) {
+            if (result == SV_NAV) {
                 static const struct hud_call release = { HUD_SWITCH_VISIBILITY, 4, { 0, 3, 0, 1 } };
                 op = hud_send(&release, 1000, 0, 0);
                 OUTF("HUD Plus frame 3 to frame 1: result %d\n", op);
@@ -3992,6 +4001,20 @@ static void f30_hide_wide_pair(void)
     hud_remove_all(&c, 20);
     hud_send(&c, 1000, 0, 0);
 }
+
+#ifdef F30_HUD_PLUS_WORKER
+static void f30_release_wide(int status)
+{
+    if (status == SV_ROUTE) {
+        struct hud_call c;
+        /* Leave the navigation frame and picture contents to the route owner. */
+        hud_vis(&c, 16, 0);
+        OUTF("HUD Plus frame 16 hidden for CarPlay: result %d\n", hud_send(&c, 1000, 0, 0));
+    } else if (status != SV_AA && status != SV_FOREIGN) {
+        f30_hide_wide_pair();
+    }
+}
+#endif
 
 static int f30_upload_composite(const struct bmp *background, u32 *bytes)
 {
@@ -4131,8 +4154,8 @@ static int run_f30_rev_overlay(struct svc_cfg *service)
         }
         usleep(20000);
     }
-    if (touched && status != SV_AA && status != SV_FOREIGN && status != SV_ROUTE)
-        f30_hide_wide_pair();
+    if (touched)
+        f30_release_wide(status);
     return status;
 }
 
@@ -4254,8 +4277,8 @@ static int run_f30_minimal(struct svc_cfg *service)
         }
         usleep(20000);
     }
-    if (touched && status != SV_AA && status != SV_FOREIGN && status != SV_ROUTE)
-        f30_hide_wide_pair();
+    if (touched)
+        f30_release_wide(status);
     return status;
 }
 #endif
@@ -6093,7 +6116,7 @@ static int run_f15_hud_plus(void)
     int failed_rev_rebuilds = 0;
 #endif
     const u32 startup_quiet_us = 400000u, unknown_nav_quiet_us = 1000000u, recovery_quiet_us = 5000000u;
-    const u32 aa_resume_quiet_us = 1000000u;
+    const u32 aa_resume_quiet_us = 1000000u, carplay_resume_quiet_us = 600000u;
     u32 clear_since, foreign_seen = 0, quiet_us = startup_quiet_us;
     char message[128];
 
@@ -6165,7 +6188,7 @@ static int run_f15_hud_plus(void)
         if (status != SV_READY) {
             clear_since = now;
             if (status != SV_AA_SESSION && status != SV_MODE)
-                quiet_us = recovery_quiet_us;
+                quiet_us = status == SV_ROUTE ? carplay_resume_quiet_us : recovery_quiet_us;
         } else if (now - clear_since >= (quiet_us == startup_quiet_us && cfg.car.v[4] < 0 ?
                                          unknown_nav_quiet_us : quiet_us)) {
 #ifdef F30_HUD_PLUS_WORKER
@@ -6177,7 +6200,7 @@ static int run_f15_hud_plus(void)
                 break;
             aa_route_seen = status == SV_AA || status == SV_AA_PENDING;
             clear_since = now_us();
-            quiet_us = recovery_quiet_us;
+            quiet_us = status == SV_ROUTE ? carplay_resume_quiet_us : recovery_quiet_us;
 #ifdef F30_HUD_PLUS_WORKER
             if (status == SV_F30_STYLE_CHANGED) {
                 quiet_us = startup_quiet_us;

@@ -26,6 +26,8 @@ struct sl_map {
 
 void sl_car_parse(struct sl_car *c, const char *text);  /* "mode 3\nmode35up 63\ngear 4\nshift 2\nnav 0\npwf 4\n" */
 void sl_map_parse(struct sl_map *m, const char *text);  /* "mode35up 3 4\ngear 5 6\n" ('#' comments) */
+/* Read the numeric route state from a CarPlay guidance record, or -1 when unknown. */
+int sl_carplay_route_state(const char *text);
 /* 1: the light may show. *why: a short reason (for the log) */
 int sl_gate(const struct sl_car *c, const struct sl_map *m, int sport_only, int manual_only, const char **why);
 /* the first decimal number in text (optionally negative); def when none */
