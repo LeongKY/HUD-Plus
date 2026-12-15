@@ -5,40 +5,54 @@ param(
     [ValidateSet('F15', 'F30')][string]$Vehicle = 'F15',
     [string]$TestWorkerPath,
     [switch]$AASessionPriority,
-    [switch]$Restart
+    [switch]$Restart,
+    [switch]$AutoProfile
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$requestedProfile = $Vehicle
 if ($Action -in 'ReplaceShiftLight','RestoreShiftLight') {
     if ($PSBoundParameters.ContainsKey('Vehicle') -and $Vehicle -ne 'F30') {
         throw 'ShiftLight replacement and restore are provided for the F30.'
     }
-    $Vehicle = 'F30'
+    $requestedProfile = 'F30'
+} elseif ($AutoProfile -and !$PSBoundParameters.ContainsKey('Vehicle')) {
+    $requestedProfile = 'Auto'
 }
-$buildDir = "out/$($Vehicle.ToLowerInvariant())-hud-plus"
-$worker = Join-Path $repoRoot "$buildDir/hudplus-worker.so"
-if ($TestWorkerPath) {
-    if ($Action -ne 'TestWorker') { throw '-TestWorkerPath requires -Action TestWorker.' }
-    $worker = (Resolve-Path -LiteralPath $TestWorkerPath).Path
-}
-$plugin = Join-Path $repoRoot "$buildDir/libHUDPlus.so"
-$log = Join-Path $repoRoot "$Vehicle-HUD-Plus-$($Action.ToLowerInvariant()).log"
-$versionNote = if ($Vehicle -eq 'F30') { 'F30 ' } else { '' }
+if ($TestWorkerPath -and $Action -ne 'TestWorker') { throw '-TestWorkerPath requires -Action TestWorker.' }
+$logPrefix = if ($requestedProfile -eq 'Auto') { 'HUD-Plus' } else { "$requestedProfile-HUD-Plus" }
+$log = Join-Path $repoRoot "$logPrefix-$($Action.ToLowerInvariant()).log"
 $payload = $null
 $workerSize = 0
-$pluginSize = 0
+$payloadSize = 0
+$imageDbOffset = 0
 $imageDbSize = 0
-if ($Action -in 'Install','Update','TestWorker','ReplaceShiftLight') {
-    $workerSize = (Get-Item -LiteralPath $worker).Length
-    if ($Action -eq 'TestWorker') {
-        $payload = $worker
+$profileCases = @()
+if ($Action -eq 'TestWorker') {
+    if ($TestWorkerPath) {
+        $payload = (Resolve-Path -LiteralPath $TestWorkerPath).Path
     } else {
-        $workerBytes = [IO.File]::ReadAllBytes($worker)
-        $pluginBytes = [IO.File]::ReadAllBytes($plugin)
-        $pluginSize = $pluginBytes.Length
-        Add-Type -AssemblyName System.IO.Compression
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        if ($requestedProfile -eq 'Auto') { throw 'Use -Vehicle F15 or -Vehicle F30 for TestWorker, or provide -TestWorkerPath.' }
+        $payload = Join-Path $repoRoot "out/$($requestedProfile.ToLowerInvariant())-hud-plus/hudplus-worker.so"
+    }
+    $workerSize = (Get-Item -LiteralPath $payload).Length
+} elseif ($Action -in 'Install','Update','ReplaceShiftLight') {
+    $profiles = if ($requestedProfile -eq 'Auto') { 'F15', 'F30' } else { $requestedProfile }
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $package = [IO.MemoryStream]::new()
+    try {
+        foreach ($profile in $profiles) {
+            $buildDir = Join-Path $repoRoot "out/$($profile.ToLowerInvariant())-hud-plus"
+            $pluginOffset = $package.Position
+            $pluginBytes = [IO.File]::ReadAllBytes((Join-Path $buildDir 'libHUDPlus.so'))
+            $package.Write($pluginBytes, 0, $pluginBytes.Length)
+            $workerOffset = $package.Position
+            $workerBytes = [IO.File]::ReadAllBytes((Join-Path $buildDir 'hudplus-worker.so'))
+            $package.Write($workerBytes, 0, $workerBytes.Length)
+            $profileCases += "        $profile) plugin_offset=$pluginOffset; plugin_size=$($pluginBytes.Length); worker_offset=$workerOffset; worker_size=$($workerBytes.Length) ;;"
+        }
         $images = [IO.MemoryStream]::new()
         try {
             $archive = [IO.Compression.ZipArchive]::new($images, [IO.Compression.ZipArchiveMode]::Create, $true)
@@ -50,10 +64,13 @@ if ($Action -in 'Install','Update','TestWorker','ReplaceShiftLight') {
             } finally { $archive.Dispose() }
             $imageDb = $images.ToArray()
         } finally { $images.Dispose() }
+        $imageDbOffset = $package.Position
         $imageDbSize = $imageDb.Length
+        $package.Write($imageDb, 0, $imageDbSize)
+        $payloadSize = $package.Length
         $payload = Join-Path $repoRoot ('hud-plus-upload-' + [Guid]::NewGuid().ToString('N') + '.bin')
-        [IO.File]::WriteAllBytes($payload, [byte[]]($pluginBytes + $workerBytes + $imageDb))
-    }
+        [IO.File]::WriteAllBytes($payload, $package.ToArray())
+    } finally { $package.Dispose() }
 }
 
 $remote = @'
@@ -69,14 +86,17 @@ V=$D/HUDPlusWorkerBackup.so
 W=$D/.hud-plus-work.$$
 L=$D/.hud-plus-install-lock
 operation=HUDPLUS_OPERATION
+requested_profile=HUDPLUS_REQUESTED_PROFILE
 
-current=
-if [ -f "$P/HUDPlus.manifest" ]; then
-    current=$P
-elif [ -e "$P" ]; then
-    echo 'The HUD Plus directory is missing its manifest.'
-    exit 2
-fi
+find_current() {
+    current=
+    if [ -f "$P/HUDPlus.manifest" ]; then
+        current=$P
+    elif [ -e "$P" ]; then
+        echo 'The HUD Plus directory is missing its manifest.'
+        exit 2
+    fi
+}
 
 select_connector() {
     requested=$1
@@ -128,6 +148,43 @@ saved_connector() {
     sed -n 's/.*<id>[[:space:]]*\([0-9][0-9]*\)[[:space:]]*<\/id>.*/\1/p' "$1"
 }
 
+installed_profile() {
+    if [ -f "$current/worker-profile" ]; then
+        saved_profile=$(cat "$current/worker-profile")
+        case "$saved_profile" in F15|F30) echo "$saved_profile"; return ;; esac
+    fi
+    # Legacy builds identify themselves in their embedded startup message.
+    if [ -r "$current/hudplus-worker.so" ]; then
+        LC_ALL=C tr -cs '[:print:]' '\n' < "$current/hudplus-worker.so" |
+            sed -n -e 's/.*HUD Plus v[0-9.]* F15 service started.*/F15/p' \
+                   -e 's/.*HUD Plus v[0-9.]* F30 service started.*/F30/p' | sort -u
+    fi
+}
+
+select_payload_profile() {
+    case "$1" in
+PROFILE_PAYLOAD_CASES
+        *) echo "No $1 build in the installer payload."; exit 2 ;;
+    esac
+}
+
+detect_profile() {
+    select_payload_profile F15
+    dd if="$W/payload" of="$W/profile-probe.so" bs=1 skip="$worker_offset" count="$worker_size" 2>/dev/null
+    test "$(wc -c < "$W/profile-probe.so")" -eq "$worker_size"
+    chmod 755 "$W/profile-probe.so"
+    if LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib \
+        SL_MODE=profile-probe LD_PRELOAD="$W/profile-probe.so" /bin/cat </dev/null >"$W/probe.log" 2>&1; then
+        if grep -Fx 'HUD Plus profile: F15' "$W/probe.log" >/dev/null; then profile=F15; fi
+        if grep -Fx 'HUD Plus profile: F30' "$W/probe.log" >/dev/null; then profile=F30; fi
+    fi
+    cat "$W/probe.log"
+    if [ "$profile" = Auto ]; then
+        echo 'HUD profile could not be detected. Defaulting to F30.'
+        profile=F30
+    fi
+}
+
 restart_idrive() {
     if [ 'RESTART_IDRIVE' = 1 ] && [ -x /opt/car/bin/OnOffDSICommander ]; then
         echo 'Restarting iDrive to load the menu.'
@@ -143,26 +200,16 @@ restart_idrive() {
 }
 
 if [ "$operation" = Verify ]; then
+    find_current
     test -n "$current" || { echo 'No HUD plugin is installed.'; exit 2; }
+    detected=$(installed_profile)
+    case "$detected" in F15|F30) echo "Installed HUD Plus profile: $detected." ;; esac
     ls -l "$current"
     if [ -f /dev/shmem/hudplus.log ]; then tail -30 /dev/shmem/hudplus.log; fi
     if [ 'RESTART_IDRIVE' = 1 ]; then restart_idrive; fi
     exit 0
 fi
 
-if [ -n "$current" ] && [ -f "$current/on" ]; then
-    echo 'Untick the existing HUD switch first.'
-    exit 2
-fi
-test ! -f /dev/shmem/hudplus.pid ||
-    { echo 'A HUD worker is running. Wait for it to stop.'; exit 2; }
-if [ "$operation" = ReplaceShiftLight ]; then
-    test -f "$S/ShiftLight.manifest" && test -f "$S/libShiftLight.so" ||
-        { echo 'The expected ShiftLight plugin was not found.'; exit 2; }
-    test ! -e "$S/on" && test ! -e /dev/shmem/shiftlight.pid ||
-        { echo 'Turn off ShiftLight and wait for its worker to stop.'; exit 2; }
-    test ! -e "$SB" || { echo "An existing ShiftLight backup is at $SB."; exit 2; }
-fi
 mkdir "$L" || { echo 'A HUD install or restore is already in progress.'; exit 2; }
 backup=
 legacy_moved=
@@ -177,12 +224,43 @@ finish() {
 }
 trap finish 0
 trap 'exit 130' 1 2 15
+find_current
+if [ -n "$current" ] && [ -f "$current/on" ]; then
+    echo 'Untick the existing HUD switch first.'
+    exit 2
+fi
+test ! -f /dev/shmem/hudplus.pid ||
+    { echo 'A HUD worker is running. Wait for it to stop.'; exit 2; }
+if [ "$operation" = ReplaceShiftLight ]; then
+    test -f "$S/ShiftLight.manifest" && test -f "$S/libShiftLight.so" ||
+        { echo 'The expected ShiftLight plugin was not found.'; exit 2; }
+    test ! -e "$S/on" && test ! -e /dev/shmem/shiftlight.pid ||
+        { echo 'Turn off ShiftLight and wait for its worker to stop.'; exit 2; }
+    test ! -e "$SB" || { echo "An existing ShiftLight backup is at $SB."; exit 2; }
+fi
 mkdir "$W"
 
 case "$operation" in
 Install|Update|ReplaceShiftLight)
+    profile=$requested_profile
     if [ "$operation" = Update ]; then
         test -n "$current" || { echo 'No existing HUD Plus installation.'; exit 2; }
+        detected=$(installed_profile)
+        case "$detected" in
+            F15|F30)
+                if [ "$profile" != Auto ] && [ "$profile" != "$detected" ]; then
+                    echo "HUD Plus is installed with the $detected profile. Run the universal installer or specify $detected to update."
+                    exit 2
+                fi
+                profile=$detected
+                ;;
+            *)
+                if [ "$profile" = Auto ]; then
+                    echo 'The existing HUD Plus profile could not be identified. Specify -Vehicle F15 or -Vehicle F30 to update it.'
+                    exit 2
+                fi
+                ;;
+        esac
         existing=$(saved_connector "$P/HUDPlus.manifest")
         test -n "$existing" || { echo 'The existing HUD Plus connector is missing.'; exit 2; }
         select_connector "$existing"
@@ -192,15 +270,18 @@ Install|Update|ReplaceShiftLight)
     fi
     /bin/cat > "$W/payload"
     test "$(wc -c < "$W/payload")" -eq PAYLOAD_SIZE
+    if [ "$profile" = Auto ]; then detect_profile; fi
+    select_payload_profile "$profile"
+    echo "Using HUD Plus profile $profile."
     mkdir "$W/stage"
     if [ -n "$current" ]; then cp -pR "$current/." "$W/stage/"; fi
     # The copied libraries can still be mapped by iDrive. Replace only the staged copies.
     rm -f "$W/stage/libHUDPlus.so" "$W/stage/hudplus-worker.so" "$W/stage/HUDPlus_ALL_Images.zip"
-    dd if="$W/payload" of="$W/stage/libHUDPlus.so" bs=1 count=PLUGIN_SIZE 2>/dev/null
-    dd if="$W/payload" of="$W/stage/hudplus-worker.so" bs=1 skip=PLUGIN_SIZE count=WORKER_SIZE 2>/dev/null
+    dd if="$W/payload" of="$W/stage/libHUDPlus.so" bs=1 skip="$plugin_offset" count="$plugin_size" 2>/dev/null
+    dd if="$W/payload" of="$W/stage/hudplus-worker.so" bs=1 skip="$worker_offset" count="$worker_size" 2>/dev/null
     dd if="$W/payload" of="$W/stage/HUDPlus_ALL_Images.zip" bs=1 skip=IMAGE_DB_OFFSET 2>/dev/null
-    test "$(wc -c < "$W/stage/libHUDPlus.so")" -eq PLUGIN_SIZE
-    test "$(wc -c < "$W/stage/hudplus-worker.so")" -eq WORKER_SIZE
+    test "$(wc -c < "$W/stage/libHUDPlus.so")" -eq "$plugin_size"
+    test "$(wc -c < "$W/stage/hudplus-worker.so")" -eq "$worker_size"
     test "$(wc -c < "$W/stage/HUDPlus_ALL_Images.zip")" -eq IMAGE_DB_SIZE
     /bin/cat > "$W/stage/HUDPlus.manifest" <<'HUDPLUS_MANIFEST'
 MANIFEST_XML
@@ -214,7 +295,8 @@ HUDPLUS_MENU
     grep '<name>HUDPlus</name>' "$W/stage/HUDPlus.manifest" >/dev/null
     grep 'id="158" text="V1.0.6"' "$W/stage/HUDPlus.xml" >/dev/null
     chmod 755 "$W/stage" "$W/stage/libHUDPlus.so" "$W/stage/hudplus-worker.so"
-    chmod 644 "$W/stage/HUDPlus.manifest" "$W/stage/HUDPlus.xml" "$W/stage/HUDPlus_ALL_Images.zip"
+    echo "$profile" > "$W/stage/worker-profile"
+    chmod 644 "$W/stage/HUDPlus.manifest" "$W/stage/HUDPlus.xml" "$W/stage/HUDPlus_ALL_Images.zip" "$W/stage/worker-profile"
     if [ 'AA_SESSION_PRIORITY' = 1 ]; then : > "$W/stage/aa-session-priority"; fi
     if [ -n "$current" ]; then
         if [ -e "$U" ]; then
@@ -234,9 +316,9 @@ HUDPLUS_MENU
     mv "$W/stage" "$P"
     legacy_moved=
     backup=
-    echo "HUD Plus VEHICLE_NOTE V1.0.6 installed at $P."
+    echo "HUD Plus $profile V1.0.6 installed at $P."
     if [ "$operation" = ReplaceShiftLight ]; then
-        echo "F30 worker verified at $P/hudplus-worker.so (WORKER_SIZE bytes)."
+        echo "F30 worker verified at $P/hudplus-worker.so ($worker_size bytes)."
         echo "ShiftLight saved at $SB."
     fi
     if [ -n "$current" ]; then echo "Previous app saved at $U."; fi
@@ -310,13 +392,13 @@ restart_idrive
 $manifest = [IO.File]::ReadAllText((Join-Path $repoRoot 'plugin/HUDPlus.manifest')).TrimEnd()
 $menu = [IO.File]::ReadAllText((Join-Path $repoRoot 'plugin/HUDPlus.xml')).TrimEnd()
 $remote = $remote.Replace('HUDPLUS_OPERATION', $Action).
-    Replace('VEHICLE_NOTE ', $versionNote).
+    Replace('HUDPLUS_REQUESTED_PROFILE', $requestedProfile).
+    Replace('PROFILE_PAYLOAD_CASES', ($profileCases -join "`n")).
     Replace('AA_SESSION_PRIORITY', [string][int]$AASessionPriority.IsPresent).
     Replace('RESTART_IDRIVE', [string][int]$Restart.IsPresent).
-    Replace('PAYLOAD_SIZE', [string]($pluginSize + $workerSize + $imageDbSize)).
-    Replace('PLUGIN_SIZE', [string]$pluginSize).
+    Replace('PAYLOAD_SIZE', [string]$payloadSize).
     Replace('WORKER_SIZE', [string]$workerSize).
-    Replace('IMAGE_DB_OFFSET', [string]($pluginSize + $workerSize)).
+    Replace('IMAGE_DB_OFFSET', [string]$imageDbOffset).
     Replace('IMAGE_DB_SIZE', [string]$imageDbSize).
     Replace('MANIFEST_XML', $manifest).
     Replace('MENU_XML', $menu)
@@ -337,11 +419,12 @@ $parameters = @{
     Wait = $true; PassThru = $true; RedirectStandardOutput = $log
 }
 if ($payload) { $parameters.RedirectStandardInput = $payload }
-Write-Host "$Vehicle HUD Plus $Action. Keep the car parked and enter the head unit password."
+$title = if ($requestedProfile -eq 'Auto') { 'HUD Plus' } else { "$requestedProfile HUD Plus" }
+Write-Host "$title $Action. Keep the car parked and enter the head unit password."
 try {
     $process = Start-Process @parameters
     Get-Content -LiteralPath $log
-    if ($process.ExitCode) { throw "$Vehicle HUD Plus $Action exited with code $($process.ExitCode)." }
+    if ($process.ExitCode) { throw "$title $Action exited with code $($process.ExitCode)." }
 } finally {
     if ($payload -and $Action -in 'Install','Update','ReplaceShiftLight') { Remove-Item -LiteralPath $payload }
 }

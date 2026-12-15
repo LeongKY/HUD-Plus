@@ -2,6 +2,7 @@
 
 ## 1.0.6
 
+- Added a universal Windows installer that detects the HUD profile, defaults to F30 when undetected, and keeps the installed profile on update.
 - Added the Minimal HUD Style with a full-width M-colour line above the live gear and drive mode. The style choice is saved and updates the HUD while it is running.
 - Added a parked Minimal preview with a sample gear and mode.
 - Confirmed the installed Minimal layout on the F15 windshield.

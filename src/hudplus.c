@@ -2250,6 +2250,26 @@ static int hud_measure(u16 h, u32 *w, u32 *ht)
     return 0;
 }
 
+#ifdef F15_HUD_PLUS_WORKER
+/* Installer preflight: discover the HUD and read surface sizes without drawing. */
+static int run_profile_probe(void)
+{
+    u32 w, h;
+    const char *profile = "Unknown";
+    if (start_client(1) == 0) {
+        if (hud_measure(21, &w, &h) && w == 286 && h == 150 &&
+            hud_measure(22, &w, &h) && w == 286 && h == 150)
+            profile = "F15";
+        else if (hud_measure(16, &w, &h) && w == 250 && h == 116 &&
+                 hud_measure(19, &w, &h) && w == 250 && h == 116)
+            profile = "F30";
+        dsi_stop();
+    }
+    OUTF("HUD Plus profile: %s\n", profile);
+    return 0;
+}
+#endif
+
 static int sp_session2(struct svc_cfg *cfg, int dev, u8 white, u32 c_day, u32 c_night, u32 *changes);
 static int sp_session_bmp(struct svc_cfg *cfg, int dev, u32 *changes);
 
@@ -6637,6 +6657,12 @@ __attribute__((constructor)) static void hudplus_main(void)
         _exit(2);
     }
 #else
+    if (streq(mode, "profile-probe")) {
+        g_t0 = now_us();
+        g_alive_us = g_t0;
+        dsi_set_hook(on_msg);
+        _exit(run_profile_probe());
+    }
     if (!streq(mode, "service")) {
         out("HUD Plus F15 worker: refusing to start without SL_MODE=service\n");
         _exit(2);
