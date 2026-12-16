@@ -4,8 +4,11 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 
+$menuPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'plugin/HUDPlus.xml'
+$menu = [xml][IO.File]::ReadAllText($menuPath)
+$version = $menu.SelectSingleNode('//label[@id="158"]').GetAttribute('text').ToLowerInvariant()
 $form = [Windows.Forms.Form]::new()
-$form.Text = 'HUD Plus Installer'
+$form.Text = "HUD Plus Installer $version - @LeongKY"
 $form.ClientSize = [Drawing.Size]::new(450, 550)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'

@@ -8,6 +8,7 @@
 - Added **Rev bar range** for F15 and F30. Choose 4,000 to 8,000 RPM in 1,000 RPM steps, with 8,000 RPM as the default. Tick labels use whole thousands, the yellow and red zones stay at the end of the scale, and the bar stays full above the selected maximum. The shift indicator still uses its own RPM setting.
 - Install, update, uninstall, and log collection show progress and results in the installer window. The iDrive restart runs after the installer reports completion.
 - The installer opens without a PowerShell console and shows a **Done** dialog when the head unit confirms completion. All Rev bar ranges share the same ending line.
+- The Windows installer title includes the package version and **@LeongKY**. The README shows the installer window before the setup steps.
 
 ## 1.0.6
 

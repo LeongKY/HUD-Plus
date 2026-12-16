@@ -13,6 +13,8 @@
 
 ## Install
 
+![HUD Plus v1.0.7 installer window showing Install, Update, Uninstall, and Get logs](docs/images/hud-plus-v1.0.7-installer.png)
+
 > **Disclaimer.** Use HUD Plus at your own risk. Install, configure, update, and test it only while parked. HUD Plus comes without warranty. To the extent permitted by law, contributors are not liable for vehicle or software damage. [Full disclaimer](docs/DISCLAIMER.md)
 
 You’ll need a BMW with **NBT Evo ID6 and a factory windshield HUD**, a Windows PC with the **OpenSSH Client**, an **ENET cable**, and the **head unit’s SSH password**. Check the tested cars before starting. [Compatibility list](docs/COMPATIBILITY.md)
