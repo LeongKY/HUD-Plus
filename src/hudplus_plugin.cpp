@@ -36,6 +36,7 @@ long read(int, void *, unsigned long);
 long write(int, const void *, unsigned long);
 int close(int);
 int unlink(const char *);
+int rename(const char *, const char *);
 int kill(int, int);
 int snprintf(char *, unsigned long, const char *, ...);
 // QNX's own spawn() with an explicit fd map and signal settings, as ID6's plugins start their workers (diagnostic_worker.h;
@@ -176,13 +177,12 @@ bool flagGet(const char *name) {
   return pathExists(p);
 }
 
-void writeText(const char *p, const char *s, int n) {
+bool writeText(const char *p, const char *s, int n) {
   int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0666);
   if (fd < 0)
-    return;
+    return false;
   long w = write(fd, s, (unsigned long)n);
-  (void)w;
-  close(fd);
+  return close(fd) == 0 && w == n;
 }
 
 void flagSet(const char *name, bool on) {
@@ -232,6 +232,7 @@ void writeInt(const char *name, int v) {
 bmw::PluginApp *g_app;
 bool g_on, g_sport, g_manual;
 int g_rpmIdx = (SLP_RPM_DEFAULT - SLP_RPM_FIRST) / SLP_RPM_STEP;
+int g_revMaxRpm = SLP_REV_MAX_DEFAULT;
 
 int rpmOf(int k) {
   return SLP_RPM_FIRST + k * SLP_RPM_STEP;
@@ -246,6 +247,7 @@ void loadSettings() {
   g_on = flagGet(SLP_F_ON);
   g_sport = flagGet(SLP_F_SPORT);
   g_manual = flagGet(SLP_F_MANUAL);
+  g_revMaxRpm = slp_rev_max(readInt(SLP_F_REV_MAX, SLP_REV_MAX_DEFAULT));
   int rpm = readInt(SLP_F_RPM, SLP_RPM_DEFAULT), best = 0;
   for (int k = 1; k < SLP_RPM_N; k++)  // the nearest choice
     if ((rpm - rpmOf(k) < 0 ? rpmOf(k) - rpm : rpm - rpmOf(k)) < (rpm - rpmOf(best) < 0 ? rpmOf(best) - rpm : rpm - rpmOf(best)))
@@ -431,6 +433,28 @@ bool onRpm(void *, const bmw::Parcel &) {
   char b[80];
   snprintf(b, sizeof b, "menu: shift point %d", rpmOf(K));
   logLine(b);
+  return true;
+}
+
+void showRevMax() {
+  for (int k = 0; k < SLP_REV_MAX_N; k++)
+    g_app->updateModel(SLP_MODEL_REV_MAX0 + k, g_revMaxRpm == SLP_REV_MAX_FIRST + k * SLP_REV_MAX_STEP);
+}
+
+template <int K>
+bool onRevMax(void *, const bmw::Parcel &) {
+  const int rpm = SLP_REV_MAX_FIRST + K * SLP_REV_MAX_STEP;
+  char path[160], temp[160], text[24];
+  dirFile(path, sizeof path, SLP_F_REV_MAX);
+  dirFile(temp, sizeof temp, SLP_F_REV_MAX ".tmp");
+  int n = snprintf(text, sizeof text, "%d\n", rpm);
+  if (writeText(temp, text, n) && rename(temp, path) == 0) {
+    g_revMaxRpm = rpm;
+  } else {
+    unlink(temp);
+    logLine("menu: could not save the Rev bar range");
+  }
+  showRevMax();
   return true;
 }
 
@@ -738,12 +762,15 @@ bool appOnInit(bmw::PluginApp *self) {
     onRpm<0>, onRpm<1>, onRpm<2>, onRpm<3>, onRpm<4>, onRpm<5>, onRpm<6>, onRpm<7>, onRpm<8>, onRpm<9>,
     onRpm<10>, onRpm<11>, onRpm<12>, onRpm<13>, onRpm<14>, onRpm<15>, onRpm<16>, onRpm<17>, onRpm<18>
   };
+  static const Stub revMax[SLP_REV_MAX_N] = { onRevMax<0>, onRevMax<1>, onRevMax<2>, onRevMax<3>, onRevMax<4> };
   addAction(self, SLP_ACT_ON, onOn);
   addAction(self, SLP_ACT_SPORT, onSport);
   addAction(self, SLP_ACT_SHIFT_INDICATOR, onShiftIndicator);
   addAction(self, SLP_ACT_NIGHT, onNight);
   for (int k = 0; k < SLP_RPM_N; k++)
     addAction(self, SLP_ACT_RPM0 + rpmIdOffset(k), rpm[k]);
+  for (int k = 0; k < SLP_REV_MAX_N; k++)
+    addAction(self, SLP_ACT_REV_MAX0 + k, revMax[k]);
   addAction(self, SLP_ACT_SCR_REV, onScrRev);
   addAction(self, SLP_ACT_SCR_MINIMAL, onScrMinimal);
   addAction(self, SLP_ACT_SCR_TYRE, onScrTyre);
@@ -753,6 +780,7 @@ bool appOnInit(bmw::PluginApp *self) {
   self->updateModel(SLP_MODEL_SHIFT_INDICATOR, !flagGet(SLP_F_SHIFT_INDICATOR_OFF));
   self->updateModel(SLP_MODEL_NIGHT, flagGet(SLP_F_NIGHT));
   showRpm();
+  showRevMax();
   g_scr = readScr();
   if (g_scr != 0)
     setScr(0);  // The previous tyre display is no longer offered.

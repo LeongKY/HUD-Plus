@@ -21,7 +21,8 @@ def check(ok, msg):
 
 
 def main(xml_path, manifest_path, ids_path, cpp_path):
-    ids = {k: v for k, v in re.findall(r"#define (SLP_\w+) (\d+)", open(ids_path).read())}
+    header = open(ids_path).read()
+    ids = {k: v for k, v in re.findall(r"#define (SLP_\w+) (\d+)", header)}
     ids = {k: int(v) for k, v in ids.items()}
     cpp = open(cpp_path).read()
 
@@ -51,6 +52,9 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
           "About opens the project details from the penultimate row")
     check(version.tag == "label" and re.fullmatch(r"V\d+\.\d+\.\d+", version.get("text", "")),
           "the last row is the version label")
+    worker_version = re.search(r'#define SLP_VERSION "(\d+\.\d+\.\d+)"', header)
+    check(worker_version is not None and version.get("text") == "V" + worker_version[1],
+          "the iDrive menu and worker have the same version")
     about_state = states[300]
     check(about_state.get("parentId") == "100", "the About page returns to the main menu")
     check(about_state.find("./properties/property[@id='24'][@value='3']") is not None,
@@ -117,8 +121,9 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
     # the plugin registers exactly the raActions
     want = {ids["SLP_ACT_" + name] for name in ("ON", "SPORT", "SCR_REV", "SCR_TYRE", "SCR_MINIMAL", "SHIFT_INDICATOR", "NIGHT")}
     want |= {ids["SLP_ACT_RPM0"] + k for k in range(ids["SLP_RPM_N"])}
+    want |= {ids["SLP_ACT_REV_MAX0"] + k for k in range(ids["SLP_REV_MAX_N"])}
     check(ra == want, f"raActions in the XML {sorted(ra)} = handled by the plugin {sorted(want)}")
-    for name in ("SLP_ACT_ON", "SLP_ACT_SPORT", "SLP_ACT_RPM0", "SLP_ACT_SHIFT_INDICATOR", "SLP_ACT_NIGHT"):
+    for name in ("SLP_ACT_ON", "SLP_ACT_SPORT", "SLP_ACT_RPM0", "SLP_ACT_REV_MAX0", "SLP_ACT_SHIFT_INDICATOR", "SLP_ACT_NIGHT"):
         check(re.search(r"addAction\(self, " + name + r"\b", cpp) is not None, f"hudplus_plugin.cpp registers {name}")
     check(re.search(r"addAction\(self, SLP_ACT_MANUAL\b", cpp) is None and ids["SLP_ACT_MANUAL"] not in ra,
           "no manual-mode row (this car reports no gearbox mode)")
@@ -141,6 +146,20 @@ def main(xml_path, manifest_path, ids_path, cpp_path):
         check(c.get("text") == f"{rpm:,} rpm", f"radio {k}: text {c.get('text')!r}, want {rpm:,} rpm")
     check(ids["SLP_RPM_FIRST"] <= ids["SLP_RPM_DEFAULT"] < ids["SLP_RPM_FIRST"] + ids["SLP_RPM_N"] * ids["SLP_RPM_STEP"]
           and (ids["SLP_RPM_DEFAULT"] - ids["SLP_RPM_FIRST"]) % ids["SLP_RPM_STEP"] == 0, "the default is a choice")
+
+    rev_max_action = ids["SLP_ACT_REV_MAX"]
+    rev_max_button = states[100].find(f"components/button[@action='{rev_max_action}']")
+    rev_max = states[hmi[rev_max_action]]
+    check(rev_max_button is not None and rev_max_button.get("text") == "Rev bar range"
+          and rev_max.get("parentId") == "100", "the Rev bar range page opens from the main menu")
+    maximums = list(range(4000, 8001, 1000))
+    radios = rev_max.findall("components/radiobutton")
+    check(len(radios) == ids["SLP_REV_MAX_N"] == len(maximums), "there are five maximum RPM choices")
+    check(ids["SLP_REV_MAX_FIRST"] == maximums[0] and ids["SLP_REV_MAX_STEP"] == 1000
+          and ids["SLP_REV_MAX_DEFAULT"] == maximums[-1], "maximum RPM ranges from 4,000 to 8,000, with 8,000 as the default")
+    for k, (row, rpm) in enumerate(zip(radios, maximums)):
+        check(row.get("text") == f"{rpm:,} rpm" and int(row.get("action")) == ids["SLP_ACT_REV_MAX0"] + k
+              and int(row.get("model")) == ids["SLP_MODEL_REV_MAX0"] + k, f"maximum RPM {rpm}: label, action, and model")
 
     # the manifest
     man = ET.parse(manifest_path).getroot()

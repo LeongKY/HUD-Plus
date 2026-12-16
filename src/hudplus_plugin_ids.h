@@ -4,6 +4,8 @@
 #ifndef HUDPLUS_PLUGIN_IDS_H
 #define HUDPLUS_PLUGIN_IDS_H
 
+#define SLP_VERSION "1.0.7"
+
 /* actions (raAction: handled by libHUDPlus.so; hmiAction: XML only) and models (raBoolModel) */
 #define SLP_ACT_ENTRY 10   /* hmiAction -> state 100 */
 #define SLP_ACT_ON 21      /* checkbox "HUD+ Enable" */
@@ -17,6 +19,8 @@
 #define SLP_ACT_NIGHT 28
 #define SLP_ACT_DISPLAY_TYPE 29 /* hmiAction -> state 400 */
 #define SLP_ACT_SCR_MINIMAL 30
+#define SLP_ACT_REV_MAX 50  /* hmiAction -> state 500 */
+#define SLP_ACT_REV_MAX0 90 /* 90..94 in ascending order */
 #define SLP_MODEL_SCR_REV 55
 #define SLP_MODEL_SCR_TYRE 56
 #define SLP_MODEL_ON 51
@@ -30,6 +34,11 @@
 #define SLP_RPM_ORIG_FIRST 5000
 #define SLP_RPM_STEP 250
 #define SLP_RPM_DEFAULT 5500
+#define SLP_MODEL_REV_MAX0 95
+#define SLP_REV_MAX_FIRST 4000
+#define SLP_REV_MAX_STEP 1000
+#define SLP_REV_MAX_N 5
+#define SLP_REV_MAX_DEFAULT 8000
 #define SLP_CAR_DAY_NIGHT 7
 #define SLP_DAY_NIGHT_DAY 1
 #define SLP_DAY_NIGHT_NIGHT 2
@@ -43,6 +52,7 @@
 #define SLP_F_SPORT "sport-only"     /* exists: only in the sport modes of car-map */
 #define SLP_F_MANUAL "manual-only"   /* exists: only in the manual gears of car-map */
 #define SLP_F_RPM "shift-rpm"        /* the shift point, decimal */
+#define SLP_F_REV_MAX "rev-max-rpm"   /* the last tick on the Rev band, decimal */
 #define SLP_F_MAP "car-map"          /* which raw car values count: "mode35up 3 4", "gear 5 6" (filled in after a test) */
 #define SLP_F_PENDING "boot_pending" /* boot guard */
 #define SLP_F_STRIKES "boot_strikes"
@@ -57,5 +67,11 @@
 #define SLP_ASIDE "/dev/shmem/hudplus-aside" /* exists while the worker leaves the HUD to another client */
 #define SLP_PLOG "/dev/shmem/hudplus-plugin.log"
 #define SLP_WLOG "/dev/shmem/hudplus.log"
+
+static inline int slp_rev_max(int rpm)
+{
+    return rpm >= SLP_REV_MAX_FIRST && rpm <= SLP_REV_MAX_DEFAULT && rpm % SLP_REV_MAX_STEP == 0
+        ? rpm : SLP_REV_MAX_DEFAULT;
+}
 
 #endif

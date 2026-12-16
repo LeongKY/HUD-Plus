@@ -9,7 +9,7 @@
 #include "bitmap.h"
 #define MH_SHIFT 7200
 void mh_frame(struct bmp *b, int rpm, char gear, const char *mode);
-void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode, int night);
+void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int rpm_max);
 void mh_f15_minimal_frame(struct bmp *b, char gear, const char *mode, int night);
 #ifdef F30_HUD_LAYOUT_PREVIEW
 void mh_f30_wide_preview(struct bmp *b, int minimal);
@@ -17,7 +17,7 @@ int mh_f30_overlay_polygon(int rpm, int *xy);
 void mh_f30_overlay_bitmap(struct bmp *b, int rpm, int stage);
 #endif
 #if defined(F30_HUD_LAYOUT_PREVIEW) || defined(F30_HUD_PLUS_WORKER)
-void mh_f30_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int minimal, int shift_stage);
+void mh_f30_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int minimal, int shift_stage, int rpm_max);
 void mh_f30_crop_composite(const struct bmp *frame, const struct bmp *background, struct bmp *crop, int *left, int *top);
 #endif
 #define MH_F15_SHIFT_LIGHT_TOP 18

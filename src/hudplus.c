@@ -1540,7 +1540,7 @@ static int run_stages(void)
  * on flash (at most ~32 KB), so a hiccup can be looked at after the next reboot. */
 
 struct svc_cfg {
-    int on, rpm, sport, manual, aa_session_priority, shift_indicator, night, minimal;
+    int on, rpm, rev_max, sport, manual, aa_session_priority, shift_indicator, night, minimal;
 #ifdef F15_REV_BAND_RECOVERY
     int rev_suspended;
 #endif
@@ -1689,6 +1689,8 @@ static void svc_read(struct svc_cfg *c)
     c->rpm = read_small(p, b, sizeof b) >= 0 ? sl_text_int(b, SLP_RPM_DEFAULT) : SLP_RPM_DEFAULT;
     if (c->rpm < SLP_RPM_FIRST || c->rpm > 9000)
         c->rpm = SLP_RPM_DEFAULT;
+    snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_REV_MAX);
+    c->rev_max = read_small(p, b, sizeof b) >= 0 ? slp_rev_max(sl_text_int(b, SLP_REV_MAX_DEFAULT)) : SLP_REV_MAX_DEFAULT;
     snprintf(p, sizeof p, "%s/%s", g_dir, SLP_F_MAP);
     read_small(p, b, sizeof b);
     sl_map_parse(&c->map, b);
@@ -2250,7 +2252,7 @@ static int hud_measure(u16 h, u32 *w, u32 *ht)
     return 0;
 }
 
-#ifdef F15_HUD_PLUS_WORKER
+#if defined(F15_HUD_PLUS_WORKER) && !defined(F30_HUD_LAYOUT_PREVIEW)
 /* Installer preflight: discover the HUD and read surface sizes without drawing. */
 static int run_profile_probe(void)
 {
@@ -3563,6 +3565,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
     int shift_light_stage = 0;
     int night = service && service->night;
     int minimal = service && service->minimal;
+    int rpm_max = service ? service->rev_max : SLP_REV_MAX_DEFAULT;
     int highest_light_stage = 0, peak_rpm = -1, shift_at_peak = 0;
     int logged_most = -2, logged_cds = -2, logged_35up = -2;
     char gear = '-';
@@ -3639,7 +3642,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
             if (service && service->rev_suspended)
                 rpm = -1;
 #endif
-            mh_f15_frame(&g_bmp, rpm, gear, mode, night);
+            mh_f15_frame(&g_bmp, rpm, gear, mode, night, rpm_max);
         }
         if (service) {
             peak_rpm = rpm;
@@ -3731,6 +3734,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
             const u32 since_update = g_alive_us - updated;
             const int next_night = service && service->night;
             const int next_minimal = service && service->minimal;
+            const int next_rpm_max = service ? service->rev_max : SLP_REV_MAX_DEFAULT;
             int rev_suspended = 0, restore_rev = 0;
             int next_light_stage = shift_light_stage;
             char next_gear;
@@ -3784,6 +3788,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
             }
             if (restore_rev || (recovery_wait_us ? since_update >= recovery_wait_us :
                 next_gear != gear || !streq(next_mode, mode) || next_night != night || next_minimal != minimal ||
+                (!next_minimal && next_rpm_max != rpm_max) ||
                 (!next_minimal && !rev_suspended && (next_light_stage != shift_light_stage || next_rpm != rpm) &&
                  since_update >= (next_light_stage != shift_light_stage ? rpm_interval : rev_band_interval)))) {
                 u32 clear_at, upload_at, replied_at;
@@ -3795,7 +3800,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                 if (next_minimal)
                     mh_f15_minimal_frame(&g_bmp, next_gear, next_mode, next_night);
                 else
-                    mh_f15_frame(&g_bmp, next_rpm, next_gear, next_mode, next_night);
+                    mh_f15_frame(&g_bmp, next_rpm, next_gear, next_mode, next_night, next_rpm_max);
                 if (next_light_stage)
                     mh_f15_shift_light(&g_bmp, shift_light_y, next_light_stage);
                 clear_at = now_us();
@@ -3904,6 +3909,7 @@ static int run_f15_factory_bitmap(struct svc_cfg *service)
                 mode = next_mode;
                 night = next_night;
                 minimal = next_minimal;
+                rpm_max = next_rpm_max;
                 shift_light_stage = next_light_stage;
                 if (next_light_stage > highest_light_stage)
                     highest_light_stage = next_light_stage;
@@ -4064,7 +4070,7 @@ static int run_f30_rev_overlay(struct svc_cfg *service)
     const u32 rpm_interval = 150000u, shift_interval = 90000u, retry_interval = 300000u;
     u32 w = 0, h = 0, read_at, sent_at, flash_since;
     int status = f15_hud_status(service), touched = 0, shown = 0, failures = 0;
-    int previous_sample = -1, last_rpm = -1, last_stage = 0, last_night = -1;
+    int previous_sample = -1, last_rpm = -1, last_stage = 0, last_night = -1, last_rpm_max = 0;
     char last_gear = '-';
     const char *last_mode = "";
     unsigned timed_crops = 0;
@@ -4085,7 +4091,7 @@ static int run_f30_rev_overlay(struct svc_cfg *service)
     read_at = sent_at = flash_since = now_us();
     while (status == SV_READY) {
         const u32 now = now_us();
-        int rpm, stage, redraw_background;
+        int rpm, rpm_max, stage, redraw_background;
         char gear;
         const char *mode;
 
@@ -4102,13 +4108,14 @@ static int run_f30_rev_overlay(struct svc_cfg *service)
             break;
         }
         rpm = f15_sport_rpm(50);
+        rpm_max = service->rev_max;
         gear = f15_sport_gear(&service->car);
         mode = f15_sport_mode(&service->car);
         if (rpm < service->rpm || previous_sample < service->rpm)
             flash_since = now;
         previous_sample = rpm;
         stage = service->shift_indicator ? f15_shift_light_stage(rpm, service->rpm, now - flash_since) : 0;
-        redraw_background = last_gear != gear || !streq(last_mode, mode) || last_night != service->night;
+        redraw_background = last_gear != gear || !streq(last_mode, mode) || last_night != service->night || last_rpm_max != rpm_max;
         if ((failures && now - sent_at >= retry_interval) ||
             (!failures && (!shown || redraw_background ||
              (last_stage != stage && now - sent_at >= shift_interval) ||
@@ -4120,7 +4127,7 @@ static int run_f30_rev_overlay(struct svc_cfg *service)
                 status = f15_hud_status(service);
                 if (status != SV_READY)
                     break;
-                mh_f30_frame(&background, 0, gear, mode, service->night, 0, 0);
+                mh_f30_frame(&background, 0, gear, mode, service->night, 0, 0, rpm_max);
                 started = now_us();
                 op = f30_upload_background(&background, &bytes);
                 if (op != HUD_OP_RESULTACK) {
@@ -4132,12 +4139,13 @@ static int run_f30_rev_overlay(struct svc_cfg *service)
                 last_gear = gear;
                 last_mode = mode;
                 last_night = service->night;
+                last_rpm_max = rpm_max;
                 OUTF("HUD Plus F30 cropped background on 19, gear %c, mode '%s', %u bytes\n", gear, mode, bytes);
             }
             status = f15_hud_status(service);
             if (status != SV_READY)
                 break;
-            mh_f30_frame(&g_bmp, rpm, gear, mode, service->night, 0, stage);
+            mh_f30_frame(&g_bmp, rpm, gear, mode, service->night, 0, stage, rpm_max);
             started = now_us();
             op = f30_upload_composite(&background, &bytes);
             sent_at = now_us();
@@ -4227,7 +4235,7 @@ static int run_f30_minimal(struct svc_cfg *service)
             const u16 target = shown ? (visible == 19 ? 20 : 19) : visible;
             u32 bytes = 0, started, clear_us = 0;
             int op;
-            mh_f30_frame(&g_bmp, -1, gear, mode, service->night, 1, 0);
+            mh_f30_frame(&g_bmp, -1, gear, mode, service->night, 1, 0, SLP_REV_MAX_DEFAULT);
             status = f15_hud_status(service);
             if (status != SV_READY)
                 break;
@@ -4340,7 +4348,7 @@ static void run_f30_swap_preview(void)
     shown_mode = observed_mode;
     if (!*shown_mode)
         shown_mode = "COMFORT";
-    mh_f30_frame(&g_bmp, 4200, 'P', shown_mode, cfg.night, 0, 0);
+    mh_f30_frame(&g_bmp, 4200, 'P', shown_mode, cfg.night, 0, 0, cfg.rev_max);
     op = hud_bitmap(visible, &g_bmp, 3000, &bytes);
     OUTF("F30 swap baseline: handle 19, %s, %u bytes, result %d\n", shown_mode, bytes, op);
     if (op != HUD_OP_RESULTACK)
@@ -4380,7 +4388,7 @@ static void run_f30_swap_preview(void)
                 OUTF("F30 hidden clear on %u refused: result %d\n", hidden, op);
                 break;
             }
-            mh_f30_frame(&g_bmp, preview_rpm, 'P', mode, cfg.night, 0, 0);
+            mh_f30_frame(&g_bmp, preview_rpm, 'P', mode, cfg.night, 0, 0, cfg.rev_max);
             if (f15_hud_status(&cfg) != SV_READY)
                 break;
             op = hud_bitmap(hidden, &g_bmp, 3000, &bytes);
@@ -4416,8 +4424,8 @@ static int f30_preview_overlay_bitmap(int rpm, int stage, int clear_between, u32
 
     if (!clear_between) {
         if (!background.w)
-            mh_f30_frame(&background, 0, '3', "SPORT", 0, 0, 0);
-        mh_f30_frame(&g_bmp, rpm, '3', "SPORT", 0, 0, stage);
+            mh_f30_frame(&background, 0, '3', "SPORT", 0, 0, 0, SLP_REV_MAX_DEFAULT);
+        mh_f30_frame(&g_bmp, rpm, '3', "SPORT", 0, 0, stage, SLP_REV_MAX_DEFAULT);
         return f30_upload_composite(&background, bytes);
     }
     mh_f30_overlay_bitmap(&g_bmp, rpm, stage);
@@ -4493,7 +4501,7 @@ static void run_f30_overlay_preview(int bitmap_overlay, int clear_between)
     }
     if (f30_prepare_wide(&cfg, &touched) != SV_READY)
         goto done;
-    mh_f30_frame(&g_bmp, 0, '3', "SPORT", 0, 0, 0);
+    mh_f30_frame(&g_bmp, 0, '3', "SPORT", 0, 0, 0, SLP_REV_MAX_DEFAULT);
     op = hud_bitmap(19, &g_bmp, 3000, &bytes);
     OUTF("F30 overlay background: handle 19, gear 3, SPORT, %u bytes, result %d\n", bytes, op);
     if (op != HUD_OP_RESULTACK || !f30_preview_hold(3))
@@ -4579,14 +4587,14 @@ static void run_f30_background_preview(void)
     for (i = 0; i < sizeof phases / sizeof phases[0]; i++) {
         if (f15_hud_status(&cfg) != SV_READY)
             break;
-        mh_f30_frame(&background, 0, phases[i].gear, phases[i].mode, 0, 0, 0);
+        mh_f30_frame(&background, 0, phases[i].gear, phases[i].mode, 0, 0, 0, SLP_REV_MAX_DEFAULT);
         op = f30_upload_background(&background, &bytes);
         OUTF("F30 no-clear background on 19: gear %c, %s, %u bytes, result %d\n",
              phases[i].gear, phases[i].mode, bytes, op);
         if (op != HUD_OP_RESULTACK)
             break;
         if (i == 0) {
-            mh_f30_frame(&g_bmp, 4200, phases[i].gear, phases[i].mode, 0, 0, 0);
+            mh_f30_frame(&g_bmp, 4200, phases[i].gear, phases[i].mode, 0, 0, 0, SLP_REV_MAX_DEFAULT);
             op = f30_upload_composite(&background, &bytes);
             if (op != HUD_OP_RESULTACK)
                 break;
@@ -6170,9 +6178,9 @@ static int run_f15_hud_plus(void)
 #endif
     clear_since = now_us();
 #ifdef F30_HUD_PLUS_WORKER
-    svc_event("HUD Plus v1.0.6 F30 service started");
+    svc_event("HUD Plus v" SLP_VERSION " F30 service started");
 #else
-    svc_event("HUD Plus v1.0.6 F15 service started");
+    svc_event("HUD Plus v" SLP_VERSION " F15 service started");
 #endif
     while (!g_stop) {
         int status;

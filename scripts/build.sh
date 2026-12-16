@@ -48,7 +48,7 @@ clang -target armv7-none-eabi -march=armv7-a -mfloat-abi=soft -c out/stubs/fw.s 
 "${LD[@]}" -soname libCoreFramework.A.so -o out/stubs/libCoreFramework.A.so out/stubs/empty.o
 "${LD[@]}" -soname libHUDPlus.so -o out/plugin/libHUDPlus.so out/hudplus_plugin.o -Lout/stubs -l:libAppFramework.A.so \
   -l:libCoreFramework.A.so -l:libc.so.3
-ALLOW3=" malloc free memcpy memset open read write close unlink kill snprintf spawn waitpid sigfillset sigemptyset __get_errno_ptr usleep pthread_create dlopen dlsym clock_gettime "
+ALLOW3=" malloc free memcpy memset open read write close unlink rename kill snprintf spawn waitpid sigfillset sigemptyset __get_errno_ptr usleep pthread_create dlopen dlsym clock_gettime "
 FW3=" _ZN3bmw11BasicStringIcEC1EPKc _ZN3bmw11BasicStringIcED1Ev _ZN3bmw9PluginApp10addHandlerEjRKNS_8DelegateIbRKNS_6ParcelEvvvEE _ZN3bmw9PluginApp11updateModelEjb _ZN3bmw9PluginApp6onInitEv _ZN3bmw9PluginAppC1ERNS_11IDispatcherENS_11BasicStringIcEEjjNS_20RHMIInterfaceVersionERKNS_6BundleES8_ "
 for s in $($NM -D -u out/plugin/libHUDPlus.so | awk '{print $NF}'); do
   [[ "$ALLOW3$FW3" == *" $s "* ]] || { echo "unexpected import in libHUDPlus.so: $s"; bad=1; }
@@ -69,4 +69,6 @@ cc -O1 -Wall -Wextra -Werror -Isrc tests/test_stages.c src/stages.c src/hud.c sr
 out/test_stages tests/data/cd0-broadcast.txt tests/data/drive-2026-11-19.txt | tail -1
 cc -O1 -Wall -Wextra -Werror -Isrc tests/test_sport.c src/sporthud.c src/hud.c src/util.c -o out/test_sport
 out/test_sport out/sport-calls.txt | tail -1
+cc -O1 -Wall -Wextra -Werror -DF30_HUD_PLUS_WORKER -Isrc tests/test_mhud.c src/mhud.c src/bitmap.c src/util.c -o out/test_mhud
+out/test_mhud
 sha out/libhudplus.so out/plugin/*

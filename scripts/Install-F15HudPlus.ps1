@@ -10,7 +10,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'Watch-HudPlusSsh.ps1')
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$menu = [IO.File]::ReadAllText((Join-Path $repoRoot 'plugin/HUDPlus.xml')).TrimEnd()
+$version = ([xml]$menu).SelectSingleNode('//label[@id="158"]')
+if (!$version -or $version.text -cnotmatch '^V[0-9]+\.[0-9]+\.[0-9]+$') { throw 'The HUD Plus menu version is missing or invalid.' }
 $requestedProfile = $Vehicle
 if ($Action -in 'ReplaceShiftLight','RestoreShiftLight') {
     if ($PSBoundParameters.ContainsKey('Vehicle') -and $Vehicle -ne 'F30') {
@@ -187,13 +191,15 @@ detect_profile() {
 
 restart_idrive() {
     if [ 'RESTART_IDRIVE' = 1 ] && [ -x /opt/car/bin/OnOffDSICommander ]; then
-        echo 'Restarting iDrive to load the menu.'
-        if LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib \
+        # Let SSH report completion before the reset can interrupt the session.
+        (
+            trap '' HUP
+            sleep 2
+            LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib \
             DSI_IP_ADDRESS=160.48.199.254 DSI_APS_PARTITION_NAME=interaction \
-            /opt/car/bin/OnOffDSICommander appreset; then
-            return
-        fi
-        echo 'Automatic restart failed. Hold the iDrive volume knob until the screen goes dark.'
+            /opt/car/bin/OnOffDSICommander appreset
+        ) </dev/null >/dev/shmem/hudplus-restart.log 2>&1 &
+        echo 'iDrive restart scheduled.'
     else
         echo 'Restart iDrive to load the menu.'
     fi
@@ -293,7 +299,7 @@ HUDPLUS_MENU
     grep -F "<id>$connector</id>" "$W/assigned.manifest" >/dev/null
     mv "$W/assigned.manifest" "$W/stage/HUDPlus.manifest"
     grep '<name>HUDPlus</name>' "$W/stage/HUDPlus.manifest" >/dev/null
-    grep 'id="158" text="V1.0.6"' "$W/stage/HUDPlus.xml" >/dev/null
+    grep -F 'id="158" text="HUDPLUS_VERSION"' "$W/stage/HUDPlus.xml" >/dev/null
     chmod 755 "$W/stage" "$W/stage/libHUDPlus.so" "$W/stage/hudplus-worker.so"
     echo "$profile" > "$W/stage/worker-profile"
     chmod 644 "$W/stage/HUDPlus.manifest" "$W/stage/HUDPlus.xml" "$W/stage/HUDPlus_ALL_Images.zip" "$W/stage/worker-profile"
@@ -316,7 +322,7 @@ HUDPLUS_MENU
     mv "$W/stage" "$P"
     legacy_moved=
     backup=
-    echo "HUD Plus $profile V1.0.6 installed at $P."
+    echo "HUD Plus $profile HUDPLUS_VERSION installed at $P."
     if [ "$operation" = ReplaceShiftLight ]; then
         echo "F30 worker verified at $P/hudplus-worker.so ($worker_size bytes)."
         echo "ShiftLight saved at $SB."
@@ -335,7 +341,7 @@ RestoreShiftLight)
     echo "ShiftLight restored. The HUD Plus copy is at $saved."
     ;;
 Uninstall)
-    test -n "$current" || { echo 'HUD Plus is already uninstalled.'; exit 0; }
+    test -n "$current" || { echo 'HUD Plus is already uninstalled.'; echo '=== HUD Plus operation complete ==='; exit 0; }
     if [ -e "$B" ]; then
         saved="$B.previous.$$"
         test ! -e "$saved"
@@ -388,9 +394,9 @@ esac
 finish
 trap - 0
 restart_idrive
+echo '=== HUD Plus operation complete ==='
 '@
 $manifest = [IO.File]::ReadAllText((Join-Path $repoRoot 'plugin/HUDPlus.manifest')).TrimEnd()
-$menu = [IO.File]::ReadAllText((Join-Path $repoRoot 'plugin/HUDPlus.xml')).TrimEnd()
 $remote = $remote.Replace('HUDPLUS_OPERATION', $Action).
     Replace('HUDPLUS_REQUESTED_PROFILE', $requestedProfile).
     Replace('PROFILE_PAYLOAD_CASES', ($profileCases -join "`n")).
@@ -400,6 +406,7 @@ $remote = $remote.Replace('HUDPLUS_OPERATION', $Action).
     Replace('WORKER_SIZE', [string]$workerSize).
     Replace('IMAGE_DB_OFFSET', [string]$imageDbOffset).
     Replace('IMAGE_DB_SIZE', [string]$imageDbSize).
+    Replace('HUDPLUS_VERSION', $version.text).
     Replace('MANIFEST_XML', $manifest).
     Replace('MENU_XML', $menu)
 
@@ -412,19 +419,26 @@ $options = @(
     '-o', 'MACs=hmac-sha1,hmac-md5,hmac-sha2-256,hmac-sha2-512',
     '-o', 'Ciphers=+aes128-cbc,aes256-cbc,3des-cbc', "root@$HeadUnit"
 )
+if ($env:HUDPLUS_PASSWORD_PIPE) {
+    $options = @('-o', 'PreferredAuthentications=password', '-o', 'NumberOfPasswordPrompts=1') + $options
+}
 $ssh = (Get-Command ssh.exe -CommandType Application).Source
 $argument = '"' + $shell.Replace('"', '\"') + '"'
 $parameters = @{
     FilePath = $ssh; ArgumentList = ($options + $argument); NoNewWindow = $true
-    Wait = $true; PassThru = $true; RedirectStandardOutput = $log
+    PassThru = $true; RedirectStandardOutput = $log
 }
 if ($payload) { $parameters.RedirectStandardInput = $payload }
 $title = if ($requestedProfile -eq 'Auto') { 'HUD Plus' } else { "$requestedProfile HUD Plus" }
-Write-Host "$title $Action. Keep the car parked and enter the head unit password."
+if ($env:HUDPLUS_PASSWORD_PIPE) {
+    Write-Host "$title $Action. Connecting to $HeadUnit over ENET."
+} else {
+    Write-Host "$title $Action. Keep the car parked and enter the head unit password."
+}
 try {
     $process = Start-Process @parameters
-    Get-Content -LiteralPath $log
-    if ($process.ExitCode) { throw "$title $Action exited with code $($process.ExitCode)." }
+    $exitCode = Watch-HudPlusSsh -Process $process -Log $log -CompletionMarker '=== HUD Plus operation complete ==='
+    if ($exitCode) { throw "$title $Action exited with code $exitCode." }
 } finally {
     if ($payload -and $Action -in 'Install','Update','ReplaceShiftLight') { Remove-Item -LiteralPath $payload }
 }

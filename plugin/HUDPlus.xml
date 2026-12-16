@@ -40,6 +40,12 @@
       <raAction id="47" />
       <raAction id="48" />
       <raAction id="49" />
+      <hmiAction id="50" target="500" />
+      <raAction id="90" />
+      <raAction id="91" />
+      <raAction id="92" />
+      <raAction id="93" />
+      <raAction id="94" />
     </actions>
     <models>
       <raBoolModel id="51" />
@@ -69,6 +75,11 @@
       <raBoolModel id="79" />
       <imageIdModel id="80" imageId="55001" />
       <imageIdModel id="81" imageId="55002" />
+      <raBoolModel id="95" />
+      <raBoolModel id="96" />
+      <raBoolModel id="97" />
+      <raBoolModel id="98" />
+      <raBoolModel id="99" />
     </models>
     <hmiStates>
       <hmiState id="100" text="HUD Plus">
@@ -77,10 +88,11 @@
           <checkbox id="159" action="27" model="57" text="Shift Indicator" />
           <button id="152" action="22" text="Shift point" />
           <button id="154" action="29" text="HUD Style" />
+          <button id="180" action="50" text="Rev bar range" />
           <checkbox id="153" action="23" model="53" text="Only in SPORT and SPORT+" />
           <checkbox id="160" action="28" model="58" text="Night mode" />
           <button id="157" action="24" text="About" />
-          <label id="158" text="V1.0.6">
+          <label id="158" text="V1.0.7">
             <properties><property id="2" value="false" /></properties>
           </label>
         </components>
@@ -178,6 +190,15 @@
               <property id="21" value="242" />
             </properties>
           </label>
+        </components>
+      </hmiState>
+      <hmiState id="500" parentId="100" text="Rev bar range">
+        <components>
+          <radiobutton id="501" action="90" model="95" text="4,000 rpm" />
+          <radiobutton id="502" action="91" model="96" text="5,000 rpm" />
+          <radiobutton id="503" action="92" model="97" text="6,000 rpm" />
+          <radiobutton id="504" action="93" model="98" text="7,000 rpm" />
+          <radiobutton id="505" action="94" model="99" text="8,000 rpm" />
         </components>
       </hmiState>
     </hmiStates>

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "mhud.h"
 #include "mhud_data.h"
+#include "hudplus_plugin_ids.h"
 #include "sltypes.h"
 
 #define MH_WHITE 0xF4F4F4u
@@ -101,12 +102,45 @@ static void blend_band(struct bmp *b, int x, int y, u32 color, int alpha, int ex
         blend(b, x, y - 1, color, alpha);
 }
 
+static void draw_rev_scale(struct bmp *b, int rpm_max, const struct mh_layout *layout, u32 color)
+{
+    const int larger = layout->larger_labels;
+    const int end = rpm_max / 1000;
+    int k, step = end <= 5 ? 1 : 2;
+    draw_tick_label(b, '0', MH_FOOT_X - 12 + layout->zero_dx, MH_FOOT_Y + 5, larger, color);
+    if (rpm_max == SLP_REV_MAX_DEFAULT) {
+        const int middle_dx = larger ? -2 : 0;
+        draw_tick_label(b, '2', MH_BEND_X + 2, MH_BAND_Y + 10, larger, color);
+        draw_tick_label(b, '4', MH_TICK4 - 3 + middle_dx, MH_BAND_Y + 10, larger, color);
+        draw_tick_label(b, '6', MH_TICK6 - 3 + middle_dx, MH_BAND_Y + 10, larger, color);
+        draw_tick_label(b, '8', MH_TICK8 - 5, MH_BAND_Y + 10, larger, color);
+        return;
+    }
+    for (k = step; k < end; k += step) {
+        /* Follow the same slant and flat portion as the fill's 0–8,000 artwork. */
+        const int r = (int)sl_udiv((u32)k * SLP_REV_MAX_DEFAULT, (u32)end);
+        if (r < 2000) {
+            const int x = MH_FOOT_X + (MH_BEND_X - MH_FOOT_X) * r / 2000;
+            const int y = MH_FOOT_Y - (MH_FOOT_Y - MH_BAND_Y) * r / 2000;
+            bmp_rect(b, x + 3, y, x + 7, y + 2, 0xff000000u | MH_WHITE);
+            draw_tick_label(b, (char)('0' + k), x + 8, y + 3, larger, color);
+        } else {
+            const int x = MH_BEND_X + ((MH_TICK8 - MH_BEND_X) * (r - 2000) + 3000) / 6000;
+            bmp_rect(b, x, MH_BAND_Y + 4, x + 2, MH_BAND_Y + 8, 0xff000000u | MH_WHITE);
+            draw_tick_label(b, (char)('0' + k), x - (k == 1 ? 2 : 5), MH_BAND_Y + 10, larger, color);
+        }
+    }
+    draw_tick_label(b, (char)('0' + end), MH_TICK8 - 5, MH_BAND_Y + 10, larger, color);
+}
+
 /* part: 0 everything; 1 all but the lit band (the static layer); 2 the lit band only (the fast layer) */
 static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int part, const struct mh_layout *layout, int night,
-                      int fixed_gear_color)
+                      int fixed_gear_color, int rpm_max)
 {
     int x, y, shift = rpm >= layout->red_rpm;
-    const int middle_tick_dx = layout->larger_labels ? -2 : 0;
+    const int shown_rpm = rpm > rpm_max ? rpm_max : rpm;
+    const int fill = shown_rpm > 0 ? (int)sl_udiv((u32)shown_rpm * SLP_REV_MAX_DEFAULT, (u32)rpm_max) : 0;
+    const int marker = (shown_rpm - layout->marker_rpm) * SLP_REV_MAX_DEFAULT;
     const u32 text_color = night ? MH_ORANGE : MH_WHITE;
     u32 lit_c = shift ? MH_RED : MH_WHITE;
     bmp_init(b, 250, 116, 0);
@@ -114,7 +148,9 @@ static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int p
         for (x = 0; x < 250; x++) {
             int i = mh_rpm[y - MH_Y0][x], yy = y - MH_Y0;
             if (i) {
-                int r = (i - 1) * 40, lit = part != 1 && rpm > 0 && r <= rpm;
+                const int r = (i - 1) * 40;
+                const int actual = r * rpm_max;
+                const int lit = part != 1 && shown_rpm > 0 && r <= fill;
                 if (part == 2) { /* the fast layer: the lit inside, and the zone stripe where unlit - crisp (half the
                                     bytes); everything that may overlap the static layer is here, so either layer may
                                     lie on top (simulation 2026-12-04, SIM_TOP) */
@@ -126,7 +162,7 @@ static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int p
                     if (mh_in[yy][x] < 40)
                         blend(b, x, y, MH_GREY, mh_ring[yy][x]);
                 } else if (lit) {
-                    int red = layout->marker_rpm ? r >= layout->red_rpm || rpm - r < layout->marker_rpm : shift;
+                    int red = layout->marker_rpm ? r >= layout->red_rpm || actual > marker : shift;
                     blend_band(b, x, y, red ? MH_RED : MH_LITEDGE, mh_ring[yy][x], layout->band_extra);
                     blend_band(b, x, y, red ? MH_RED : MH_WHITE, mh_in[yy][x], layout->band_extra);
                 } else if (part != 2) {
@@ -136,17 +172,14 @@ static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int p
                 }
             }
             if (part != 2) {
-                blend(b, x, y, MH_WHITE, mh_tick[yy][x]);
+                if (rpm_max == SLP_REV_MAX_DEFAULT || x >= MH_TICK8 - 1)
+                    blend(b, x, y, MH_WHITE, mh_tick[yy][x]);
                 blend(b, x, y, MH_GREY, mh_foot[yy][x]);
             }
         }
     if (part == 2)
         return;
-    draw_tick_label(b, '0', MH_FOOT_X - 12 + layout->zero_dx, MH_FOOT_Y + 5, layout->larger_labels, text_color);
-    draw_tick_label(b, '2', MH_BEND_X + 2, MH_BAND_Y + 10, layout->larger_labels, text_color);
-    draw_tick_label(b, '4', MH_TICK4 - 3 + middle_tick_dx, MH_BAND_Y + 10, layout->larger_labels, text_color);
-    draw_tick_label(b, '6', MH_TICK6 - 3 + middle_tick_dx, MH_BAND_Y + 10, layout->larger_labels, text_color);
-    draw_tick_label(b, '8', MH_TICK8 - 5, MH_BAND_Y + 10, layout->larger_labels, text_color);
+    draw_rev_scale(b, rpm_max, layout, text_color);
     {
         const struct mhglyph *g = find(mh_big, NF(mh_big), gear ? gear : '-');
         if (!g)
@@ -177,7 +210,7 @@ static void mh_render(struct bmp *b, int rpm, char gear, const char *mode, int p
 void mh_part(struct bmp *b, int rpm, char gear, const char *mode, int part)
 {
     static const struct mh_layout layout = { 60, 50, 0, 0, 0, 4000, MH_SHIFT, 0 };
-    mh_render(b, rpm, gear, mode, part, &layout, 0, 0);
+    mh_render(b, rpm, gear, mode, part, &layout, 0, 0, SLP_REV_MAX_DEFAULT);
 }
 
 void mh_frame(struct bmp *b, int rpm, char gear, const char *mode)
@@ -205,13 +238,13 @@ static u32 f15_pixel(u32 c, int night)
     return 0xff000000u | (red >= 175 ? MH_WHITE : MH_GREY);
 }
 
-static void mh_wide_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int fixed_gear_color)
+static void mh_wide_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int fixed_gear_color, int rpm_max)
 {
     enum { art_x = 10, art_y = 10, art_w = 274, art_h = 116 };
     static const struct mh_layout layout = { 67, 64, 18, 1, 1, 6800, 7500, 160 };
     static struct bmp m;
     int x, y;
-    mh_render(&m, rpm < 0 ? 0 : rpm, gear, mode, 0, &layout, night, fixed_gear_color);
+    mh_render(&m, rpm < 0 ? 0 : rpm, gear, mode, 0, &layout, night, fixed_gear_color, slp_rev_max(rpm_max));
     /* End the slant above the F15's lower-left projection cutoff. */
     bmp_rect(&m, 0, MH_FOOT_Y - 4, 31, MH_Y1, 0);
     bmp_rect(&m, 15, MH_FOOT_Y - 6, 29, MH_FOOT_Y - 4,
@@ -222,9 +255,9 @@ static void mh_wide_frame(struct bmp *b, int rpm, char gear, const char *mode, i
             b->px[(y + art_y) * b->w + x + art_x] = f15_pixel(m.px[y * m.w + 8 + (x * 234) / art_w], night);
 }
 
-void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode, int night)
+void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int rpm_max)
 {
-    mh_wide_frame(b, rpm, gear, mode, night, 0);
+    mh_wide_frame(b, rpm, gear, mode, night, 0, rpm_max);
 }
 
 void mh_f15_minimal_frame(struct bmp *b, char gear, const char *mode, int night)
@@ -267,7 +300,7 @@ void mh_f15_minimal_frame(struct bmp *b, char gear, const char *mode, int night)
 #if defined(F30_HUD_LAYOUT_PREVIEW) || defined(F30_HUD_PLUS_WORKER)
 enum { F30_LEFT = 25, F30_TOP = 18, F30_WIDTH = 200, F30_HEIGHT = 93 };
 
-void mh_f30_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int minimal, int shift_stage)
+void mh_f30_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int minimal, int shift_stage, int rpm_max)
 {
     static struct bmp source;
     int x, y;
@@ -275,7 +308,7 @@ void mh_f30_frame(struct bmp *b, int rpm, char gear, const char *mode, int night
     if (minimal)
         mh_f15_minimal_frame(&source, gear, mode, night);
     else {
-        mh_wide_frame(&source, rpm, gear, mode, night, 1);
+        mh_wide_frame(&source, rpm, gear, mode, night, 1, rpm_max);
         if (shift_stage)
             mh_f15_shift_light(&source, MH_F15_SHIFT_LIGHT_TOP, shift_stage);
     }
@@ -320,7 +353,7 @@ void mh_f30_wide_preview(struct bmp *b, int minimal)
 {
     const int bottom = F30_TOP + F30_HEIGHT;
     const int right = F30_LEFT + F30_WIDTH;
-    mh_f30_frame(b, 4200, '3', "SPORT", 0, minimal, 0);
+    mh_f30_frame(b, 4200, '3', "SPORT", 0, minimal, 0, SLP_REV_MAX_DEFAULT);
     /* A matching tick at both sides makes projection clipping apparent. */
     bmp_rect(b, F30_LEFT + 3, bottom - 8, F30_LEFT + 6, bottom - 3, 0xfff4f4f4u);
     bmp_rect(b, right - 6, bottom - 8, right - 3, bottom - 3, 0xfff4f4f4u);
@@ -344,8 +377,8 @@ void mh_f30_overlay_bitmap(struct bmp *b, int rpm, int stage)
     static struct bmp background;
     int i;
     if (!background.w)
-        mh_f30_frame(&background, 0, '3', "SPORT", 0, 0, 0);
-    mh_f30_frame(b, rpm, '3', "SPORT", 0, 0, stage);
+        mh_f30_frame(&background, 0, '3', "SPORT", 0, 0, 0, SLP_REV_MAX_DEFAULT);
+    mh_f30_frame(b, rpm, '3', "SPORT", 0, 0, stage, SLP_REV_MAX_DEFAULT);
     for (i = 0; i < b->w * b->h; i++)
         if (b->px[i] == background.px[i])
             b->px[i] = 0;
