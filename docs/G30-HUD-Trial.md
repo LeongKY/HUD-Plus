@@ -20,7 +20,15 @@ The binary is `out/g30-hud-trial/hudplus-g30-trial`. The build folder includes t
 
 ## Check the windshield
 
-With the car parked, cancel BMW and phone guidance, disconnect CarPlay, and stop any other HUD add-on. Enable the factory HUD and select windshield guidance in iDrive. Transfer the binary to `/dev/shmem/hudplus-g30-trial` on the NBT Evo `hu-omap` node using your usual ENET and SSH setup.
+With the car parked, cancel BMW and phone guidance, disconnect CarPlay, and stop any other HUD add-on. Enable the factory HUD and select windshield guidance in iDrive. Connect ENET and make sure SSH is available on the head unit. Run the trial from the root of the test worktree.
+
+```powershell
+.\scripts\Test-G30HudTrial.ps1
+```
+
+The runner defaults to `169.254.199.119:22` and saves a timestamped log under `out/g30-hud-trial/logs`. Use `-HeadUnit` or `-Port` if your ENET SSH setup differs. It removes its temporary copy at exit and saves SSH output and any available HUD log if a run fails.
+
+To run it manually, transfer the binary to `/dev/shmem/hudplus-g30-trial` on the NBT Evo `hu-omap` node.
 
 ```sh
 chmod 755 /dev/shmem/hudplus-g30-trial
