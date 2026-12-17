@@ -4,7 +4,7 @@
 #ifndef HUDPLUS_PLUGIN_IDS_H
 #define HUDPLUS_PLUGIN_IDS_H
 
-#define SLP_VERSION "1.0.7"
+#define SLP_VERSION "1.0.8"
 
 /* actions (raAction: handled by libHUDPlus.so; hmiAction: XML only) and models (raBoolModel) */
 #define SLP_ACT_ENTRY 10   /* hmiAction -> state 100 */

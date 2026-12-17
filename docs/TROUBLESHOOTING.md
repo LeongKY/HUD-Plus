@@ -5,7 +5,7 @@ Use the drive log when HUD Plus never appears, the rev bar freezes, or the overl
 ## Collect the drive log
 
 1. Park the car. Keep iDrive on and connect your Windows PC to the head unit with the ENET cable. If possible, collect the log before restarting iDrive so the current session’s logs are still available.
-2. In v1.0.7, open `Install-HudPlus.cmd`, enter the head unit’s SSH password in the window, and click **Get logs**. The standalone collector is also available in `scripts` for older packages. [Drive log collector](../scripts/Get-F15HudPlusDriveLog.cmd)
+2. Open `Install-HudPlus.cmd`, enter the head unit’s SSH password in the window, and click **Get logs**. The standalone collector is also available in `scripts` for older packages. [Drive log collector](../scripts/Get-F15HudPlusDriveLog.cmd)
 3. The installer window shows `=== Complete ===` when collection finishes. Look in the HUD Plus folder for `HUD-Plus-drive-diagnostic-YYYYMMDD-HHMMSS.log` from the GUI or `F15-HUD-Plus-drive-diagnostic-YYYYMMDD-HHMMSS.log` from the standalone collector.
 
 For an **F30** log filename, open PowerShell in the HUD Plus folder and run the command below. The profile prefix only affects the filename.
@@ -15,6 +15,8 @@ For an **F30** log filename, open PowerShell in the HUD Plus folder and run the 
 ```
 
 The default head unit address is `169.254.199.99`. If yours differs, use `-HeadUnit` followed by your address. You can combine it with `-Vehicle F30`.
+
+If Windows reports `unsupported option "accept-new"`, the installer found an outdated `ssh.exe`. Enable or update the Windows OpenSSH Client, then reopen the installer. The installer window uses OpenSSH 8.5 or newer. [Windows OpenSSH installation instructions](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse)
 
 If the log is empty or ends before `=== Complete ===`, check the installer’s output for an SSH error. If `ssh.exe` is missing, enable the Windows OpenSSH Client. For a timeout or refused connection, check that iDrive is on, the ENET cable is connected, the address is correct, and SSH is enabled on the head unit. `No HUD Plus installation or uninstall backup found` means the collector could not find a HUD Plus manifest in either location it checks.
 

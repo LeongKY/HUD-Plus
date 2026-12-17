@@ -2,7 +2,7 @@
 
 **Rev band and Minimal styles for the factory BMW windshield HUD on NBT Evo ID6.**
 
-**[Download HUD Plus v1.0.7 for Windows](https://github.com/LeongKY/HUD-Plus/releases/download/v1.0.7/HUD-Plus-v1.0.7-Windows.zip)** · Includes both prebuilt HUD profiles and the Windows installer.
+**[Download HUD Plus v1.0.8 for Windows](https://github.com/LeongKY/HUD-Plus/releases/download/v1.0.8/HUD-Plus-v1.0.8-Windows.zip)** · Includes both prebuilt HUD profiles and the Windows installer.
 
 | Rev band | Minimal |
 | --- | --- |
@@ -21,7 +21,7 @@ You’ll need a BMW with **NBT Evo ID6 and a factory windshield HUD**, a Windows
 
 1. **Prepare the installer.** Extract the entire prebuilt ZIP. It includes both profiles. If you’re using a source checkout, [build both profiles](#build-from-source) first.
 2. **Connect to the car.** Park, switch iDrive on, and connect the Windows PC to the car with the ENET cable.
-3. **Run the installer.** Double-click `Install-HudPlus.cmd` in the extracted folder. In a source checkout, open the `scripts` folder to find it. In v1.0.7, enter the head unit’s SSH password in the installer window and click **Install**. Progress and the selected HUD profile appear in the window, followed by a **Done** dialog. Automatic selection uses **F30** if the installer can’t identify the profile. [Universal installer](scripts/Install-HudPlus.cmd)
+3. **Run the installer.** Double-click `Install-HudPlus.cmd` in the extracted folder. In a source checkout, open the `scripts` folder to find it. Enter the head unit’s SSH password in the installer window and click **Install**. Progress and the selected HUD profile appear in the window, followed by a **Done** dialog. Automatic selection uses **F30** if the installer can’t identify the profile. [Universal installer](scripts/Install-HudPlus.cmd)
 4. **Enable HUD Plus after iDrive restarts.** The installer requests a restart after a successful install. If iDrive stays on, hold the volume knob until the screen goes dark. After it restarts, open **My Vehicle → HUD Plus**, turn on **HUD+ Enable**, and choose **Rev band** or **Minimal** under **HUD Style**.
 
 ### Manual profile or ENET address

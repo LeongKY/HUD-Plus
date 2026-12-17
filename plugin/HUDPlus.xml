@@ -92,7 +92,7 @@
           <checkbox id="153" action="23" model="53" text="Only in SPORT and SPORT+" />
           <checkbox id="160" action="28" model="58" text="Night mode" />
           <button id="157" action="24" text="About" />
-          <label id="158" text="V1.0.7">
+          <label id="158" text="V1.0.8">
             <properties><property id="2" value="false" /></properties>
           </label>
         </components>

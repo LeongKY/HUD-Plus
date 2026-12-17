@@ -1,4 +1,25 @@
 # SPDX-License-Identifier: MIT
+function Find-HudPlusSsh {
+    # ssh -V writes to stderr, including when the command succeeds.
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    $minimumVersion = if ($env:HUDPLUS_PASSWORD_PIPE) { [version]'8.5' } else { [version]'7.6' }
+    $candidates = @(
+        (Join-Path $env:WINDIR 'Sysnative\OpenSSH\ssh.exe')
+        (Join-Path $env:WINDIR 'System32\OpenSSH\ssh.exe')
+        (Get-Command ssh.exe -CommandType Application -All -ErrorAction SilentlyContinue).Source
+    )
+    foreach ($candidate in ($candidates | Select-Object -Unique)) {
+        if (!$candidate -or !(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        $banner = (& $candidate -V 2>&1 | Out-String)
+        if ($LASTEXITCODE -eq 0 -and $banner -match '\bOpenSSH(?:_for_Windows)?_(\d+\.\d+)' -and
+            [version]$Matches[1] -ge $minimumVersion) {
+            return $candidate
+        }
+    }
+    throw "HUD Plus requires OpenSSH Client $minimumVersion or newer for this operation. Enable OpenSSH Client in Windows Optional Features or install a newer Win32-OpenSSH client and reopen the installer."
+}
+
 function Watch-HudPlusSsh($Process, [string]$Log, [string]$CompletionMarker) {
     # Windows PowerShell can lose the exit code of a redirected child if its handle is opened only after it exits.
     $null = $Process.Handle

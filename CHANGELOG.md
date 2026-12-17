@@ -1,5 +1,10 @@
 # HUD Plus changelog
 
+## 1.0.8
+
+- Fixed the Windows installer and drive-log collector exiting with code 255 when an older SSH client rejects 'accept-new'.
+- Select a compatible OpenSSH client before connecting and show upgrade instructions if none is available. SSH continues to reject changed host keys.
+
 ## 1.0.7
 
 - Added a Windows installer window with **Install**, **Update**, and **Uninstall** buttons, profile selection, and an editable head unit address.

@@ -11,6 +11,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Watch-HudPlusSsh.ps1')
+$ssh = Find-HudPlusSsh
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $menu = [IO.File]::ReadAllText((Join-Path $repoRoot 'plugin/HUDPlus.xml')).TrimEnd()
 $version = ([xml]$menu).SelectSingleNode('//label[@id="158"]')
@@ -414,7 +415,7 @@ $shell = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; es
     ("'" + $remote.Replace([string][char]13, '').Replace("'", "'\''") + "'")
 $options = @(
     '-T', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new',
-    '-o', 'HostKeyAlgorithms=+ssh-rsa', '-o', 'PubkeyAcceptedAlgorithms=+ssh-rsa',
+    '-o', 'HostKeyAlgorithms=+ssh-rsa', '-o', 'PubkeyAcceptedKeyTypes=+ssh-rsa',
     '-o', 'KexAlgorithms=+diffie-hellman-group14-sha1,diffie-hellman-group1-sha1',
     '-o', 'MACs=hmac-sha1,hmac-md5,hmac-sha2-256,hmac-sha2-512',
     '-o', 'Ciphers=+aes128-cbc,aes256-cbc,3des-cbc', "root@$HeadUnit"
@@ -422,7 +423,6 @@ $options = @(
 if ($env:HUDPLUS_PASSWORD_PIPE) {
     $options = @('-o', 'PreferredAuthentications=password', '-o', 'NumberOfPasswordPrompts=1') + $options
 }
-$ssh = (Get-Command ssh.exe -CommandType Application).Source
 $argument = '"' + $shell.Replace('"', '\"') + '"'
 $parameters = @{
     FilePath = $ssh; ArgumentList = ($options + $argument); NoNewWindow = $true
