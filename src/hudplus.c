@@ -3438,8 +3438,10 @@ static int f15_aa_guidance(int pid)
 
 static int f15_hud_status(const struct svc_cfg *cfg)
 {
+#ifndef F30_HUD_PLUS_WORKER
     static int last_aa_pid;
     static u32 aa_connected_us;
+#endif
     char marker[2];
     if (cfg) {
 #ifdef F15_SHIFT_LIGHT_PREVIEW
@@ -3453,6 +3455,11 @@ static int f15_hud_status(const struct svc_cfg *cfg)
         {
             int connecting;
             const int pid = f15_aa_session(&connecting);
+#ifdef F30_HUD_PLUS_WORKER
+            /* Give up the F30 HUD for a route, not for the phone connection. */
+            if (pid > 0 && f15_aa_guidance(pid) > 0)
+                return SV_AA_PENDING;
+#else
             const u32 now = now_us();
             if (pid != last_aa_pid || connecting) {
                 last_aa_pid = pid;
@@ -3469,6 +3476,7 @@ static int f15_hud_status(const struct svc_cfg *cfg)
                 if (guidance < 0 && !connecting && now - aa_connected_us >= 2000000u)
                     return SV_AA_SESSION;
             }
+#endif
         }
     }
     if (route_active())
@@ -4029,9 +4037,20 @@ static void f30_hide_wide_pair(void)
 }
 
 #ifdef F30_HUD_PLUS_WORKER
-static void f30_release_wide(int status)
+static void f30_release_wide(int status, const struct svc_cfg *service)
 {
-    if (status == SV_ROUTE) {
+    if (status == SV_AA_PENDING) {
+        struct hud_call c;
+        /* Android Auto may claim the HUD between visibility calls. */
+        if (g_foreign || route_active() || f15_hud_status(service) != SV_AA_PENDING)
+            return;
+        hud_vis(&c, 16, 0);
+        OUTF("HUD Plus F30 overlay hidden for Android Auto: result %d\n", hud_send(&c, 1000, 0, 0));
+        if (g_foreign || route_active() || f15_hud_status(service) != SV_AA_PENDING)
+            return;
+        hud_vis(&c, 1, 0);
+        OUTF("HUD Plus F30 navigation frame released for Android Auto: result %d\n", hud_send(&c, 1000, 0, 0));
+    } else if (status == SV_ROUTE) {
         struct hud_call c;
         /* Leave the navigation frame and picture contents to the route owner. */
         hud_vis(&c, 16, 0);
@@ -4183,7 +4202,7 @@ static int run_f30_rev_overlay(struct svc_cfg *service)
         usleep(20000);
     }
     if (touched)
-        f30_release_wide(status);
+        f30_release_wide(status, service);
     return status;
 }
 
@@ -4306,7 +4325,7 @@ static int run_f30_minimal(struct svc_cfg *service)
         usleep(20000);
     }
     if (touched)
-        f30_release_wide(status);
+        f30_release_wide(status, service);
     return status;
 }
 #endif
