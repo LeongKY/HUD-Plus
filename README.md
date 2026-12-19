@@ -2,7 +2,7 @@
 
 **Rev band and Minimal styles for the factory BMW windshield HUD on NBT Evo ID6.**
 
-**[Download HUD Plus v1.0.8 for Windows](https://github.com/LeongKY/HUD-Plus/releases/download/v1.0.8/HUD-Plus-v1.0.8-Windows.zip)** · Includes both prebuilt HUD profiles and the Windows installer.
+**[Download HUD Plus v1.0.9 for Windows](https://github.com/LeongKY/HUD-Plus/releases/download/v1.0.9/HUD-Plus-v1.0.9-Windows.zip)** · Includes both prebuilt HUD profiles and the Windows installer.
 
 | Rev band | Minimal |
 | --- | --- |
@@ -66,7 +66,7 @@ Each build creates `libHUDPlus.so` and `hudplus-worker.so` in its profile folder
 
 ## Navigation and diagnostics
 
-Factory guidance and Android Auto take priority. The rev band returns after guidance clears and the HUD is quiet. If the Android Auto route state is unavailable, HUD Plus can wait until the phone session ends.
+Factory guidance and active Android Auto guidance take priority. HUD Plus returns once guidance clears and the HUD is quiet. On F30, the overlay can stay visible while Android Auto is connected without a route. On F15, HUD Plus can wait until the phone session ends if the Android Auto route state is unavailable.
 
 - **HUD Plus dropouts.** With ENET connected, enter the head unit password in the installer window and click **Get logs**. The window shows the result and where the log is saved. [Troubleshooting guide](docs/TROUBLESHOOTING.md)
 - **Worker-only testing.** Turn off **HUD+ Enable** before running the installer with `-Action TestWorker`. Pass `-Vehicle F15`, `-Vehicle F30`, or `-TestWorkerPath` pointing to a separate build. Use `-Action RestoreWorker` to roll it back.

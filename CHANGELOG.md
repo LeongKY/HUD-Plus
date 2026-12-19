@@ -1,5 +1,9 @@
 # HUD Plus changelog
 
+## 1.0.9
+
+- Fixed Android Auto handoff on F30. HUD Plus stays visible while Android Auto is connected without an active route, yields when guidance starts, and returns after the route ends and the HUD is quiet.
+
 ## 1.0.8
 
 - Fixed the Windows installer and drive-log collector exiting with code 255 when an older SSH client rejects 'accept-new'.
