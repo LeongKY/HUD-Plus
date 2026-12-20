@@ -8,10 +8,11 @@
 
 int main(int argc, char** argv) {
     if (argc != 3) return 2;
-    if (strcmp(argv[1], "frame") == 0) {
+    const bool blank = strcmp(argv[1], "blank") == 0;
+    if (strcmp(argv[1], "frame") == 0 || blank) {
         const int stride = cp::hg::kBackingWidth * 4;
         std::vector<uint8_t> frame(stride * cp::hg::kBackingHeight);
-        if (!renderTrialFrame(&frame[0], stride, 0x6520, 3200, 'P')) return 3;
+        if (!renderTrialFrame(&frame[0], stride, 0x6520, blank ? -1 : 3200, 'P')) return 3;
         FILE* file = fopen(argv[2], "wb");
         if (!file) return 3;
         const bool wrote = fwrite(&frame[0], 1, frame.size(), file) == frame.size();

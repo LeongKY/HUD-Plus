@@ -35,6 +35,17 @@ static int postParkedSample(DisplaySinkClient& sink, SecondaryScreenOutput& scre
         sleep_ms(250);
     }
     printf("Posted %u windshield frames.\n", posts);
+    if (posts) {
+        unsigned cleared = 0;
+        while (cleared < 4) {
+            bool switched = false;
+            if (!sink.pump(switched, log) || sink.sink().kind != cp::hg::SINK_HUD ||
+                !screen.present((uint16_t)(0x5679u + posts + cleared), -1, gear, log)) break;
+            ++cleared;
+            sleep_ms(100);
+        }
+        printf("Posted %u transparent shutdown frames.\n", cleared);
+    }
     return g_quit ? 130 : posts ? 0 : 5;
 }
 

@@ -36,4 +36,4 @@ chmod 755 /dev/shmem/hudplus-g30-trial
 cat /dev/shmem/hudplus-g30-trial.log
 ```
 
-Look for the partly filled rev bar and a large **P** in the windshield during the 25-second run. Save the PowerShell log and note what appeared and whether the overlay cleared. The trial detaches the video resource, cancels its synthetic guidance and releases its screen and network resources on normal exit and when the process receives SIGINT, SIGTERM or SIGHUP. If the program reports that cleanup could not be confirmed or is forcibly killed, reboot the head unit to clear the temporary state.
+Look for the partly filled rev bar and a large **P** in the windshield during the 25-second run. Save the PowerShell log and note what appeared and whether the overlay cleared. The trial posts transparent frames while the HUD sink is still connected, then detaches the video resource, cancels its synthetic guidance and releases its screen and network resources. If cleanup cannot be confirmed, the overlay stays visible or the process is forcibly killed, reboot the head unit to clear the temporary state.
