@@ -1,0 +1,38 @@
+// Host adapter for testing the parked trial's replay and frame in HMIEmu.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "g30_hud_frame.hpp"
+#include "g30_hud_guidance.hpp"
+
+int main(int argc, char** argv) {
+    if (argc != 3) return 2;
+    if (strcmp(argv[1], "frame") == 0) {
+        const int stride = cp::hg::kBackingWidth * 4;
+        std::vector<uint8_t> frame(stride * cp::hg::kBackingHeight);
+        if (!renderTrialFrame(&frame[0], stride, 0x6520, 3200, 'P')) return 3;
+        FILE* file = fopen(argv[2], "wb");
+        if (!file) return 3;
+        const bool wrote = fwrite(&frame[0], 1, frame.size(), file) == frame.size();
+        const bool closed = fclose(file) == 0;
+        return wrote && closed ? 0 : 3;
+    }
+    const long port = strtol(argv[2], NULL, 10);
+    if (port <= 0 || port > 65535) return 2;
+    nbt::kombinav::KombiClient client("127.0.0.1", (uint16_t)port, 1200);
+    std::string detail;
+    if (strcmp(argv[1], "start") == 0) {
+        std::vector<nbt::kombinav::Frame> replay;
+        if (hudplus::g30::buildReplay(replay) &&
+            client.send(replay, &detail) == nbt::kombinav::KombiClient::kOk) {
+            printf("Acknowledged %u trial replay messages.\n", (unsigned)replay.size());
+            return 0;
+        }
+    } else if (strcmp(argv[1], "stop") == 0 && hudplus::g30::cancelReplay(client, detail)) {
+        puts("Acknowledged trial PiP detach and guidance cancellation.");
+        return 0;
+    }
+    fprintf(stderr, "Trial %s failed: %s\n", argv[1], detail.c_str());
+    return 4;
+}

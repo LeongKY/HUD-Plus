@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$ReferenceRoot,
+    [Parameter(Mandatory)][string]$NbtAadRoot,
     [string]$SdkRoot = 'C:/QNX650',
     [string]$HostCompilerBin
 )
@@ -8,20 +9,41 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $ref = (Resolve-Path -LiteralPath $ReferenceRoot).Path
+$nbt = (Resolve-Path -LiteralPath $NbtAadRoot).Path
 $revision = & git -C $ref rev-parse HEAD
 if ($LASTEXITCODE -or $revision -ne '7c97af07140ea46ffa0be0f53171f42c56816b7f') {
     throw 'Use the pinned BMW-iDrive6-CarPlay-HUD revision 7c97af07140ea46ffa0be0f53171f42c56816b7f.'
+}
+$nbtRevision = & git -C $nbt rev-parse HEAD
+if ($LASTEXITCODE -or $nbtRevision -ne 'e9da2164dae20ac0306600ee33f622084f96ceaf') {
+    throw 'Use the pinned NBT-AAD revision e9da2164dae20ac0306600ee33f622084f96ceaf.'
 }
 
 $build = Join-Path $root 'out/g30-hud-trial'
 $source = Join-Path $build 'reference/src'
 $hook = Join-Path $build 'reference/hook/kombi'
-[void](New-Item -ItemType Directory -Force -Path $source, $hook)
+$nbtHeaders = Join-Path $source 'nbt-aad'
+[void](New-Item -ItemType Directory -Force -Path $source, $hook, $nbtHeaders)
 Copy-Item -LiteralPath (Join-Path $ref 'LICENSE') -Destination (Join-Path $build 'LICENSE-PolyForm-Noncommercial')
+$nbtLicense = & git -C $nbt show "$($nbtRevision):LICENSE.md"
+if ($LASTEXITCODE -or !$nbtLicense) { throw 'Could not read the pinned NBT-AAD license.' }
+[IO.File]::WriteAllLines((Join-Path $build 'LICENSE-NBT-AAD.md'), [string[]]$nbtLicense)
 foreach ($name in 'hg_ipc.h','hg_kombi.hpp','hg_render.hpp','kombi_defs.hpp') {
     Copy-Item -LiteralPath (Join-Path $ref "src/$name") -Destination $source
 }
 Copy-Item -Path (Join-Path $ref 'hook/kombi/*.hpp') -Destination $hook
+Copy-Item -LiteralPath (Join-Path $ref 'hook/kombi/kombi_client.cpp') -Destination $hook
+# Read the three tracked headers from the pinned commit, including with a no-checkout reference.
+$headers = @{
+    'j29_graph_template.hpp' = 'milestone-7/src/cluster/j29_graph_template.hpp'
+    'presentation.hpp' = 'milestone-7/src/cluster/video/native/presentation.hpp'
+    'wire.hpp' = 'milestone-7/src/cluster/video/native/wire.hpp'
+}
+foreach ($name in $headers.Keys) {
+    $lines = & git -C $nbt show "$($nbtRevision):$($headers[$name])"
+    if ($LASTEXITCODE -or !$lines) { throw "Could not read pinned NBT-AAD header $name." }
+    [IO.File]::WriteAllLines((Join-Path $nbtHeaders $name), [string[]]$lines)
+}
 
 # Retain the screen and sink code and remove the reference route controller.
 $nl = [string][char]10
@@ -30,8 +52,8 @@ $end = $transport.IndexOf('// ---- Combined High-Guidance Runtime Controller')
 if ($end -lt 0) { throw 'Could not identify the upstream route controller boundary.' }
 $transport = $transport.Substring(0, $end) + "#endif$nl"
 $transport = $transport.Replace(('    unlink(CP_HG_READY_PATH);' + $nl + '    unlink(CP_HG_PID_PATH);' + $nl), '')
-$transport = $transport.Replace('#include "../hook/kombi/kombi_client.hpp"', 'static bool renderTrialFrame(uint8_t*, int, uint16_t, int, char);')
-$transport = $transport.Replace('static bool renderTrialFrame', ('#include <stdint.h>' + $nl + 'static bool renderTrialFrame'))
+$transport = $transport.Replace('#include "../hook/kombi/kombi_client.hpp"',
+    ('#include <stdint.h>' + $nl + 'static bool renderTrialFrame(uint8_t*, int, uint16_t, int, char);'))
 $signature = 'bool present(uint16_t picture_seq, unsigned meta_profile, int inset_w, int inset_h,' + $nl +
     '                 const cp::hg::RenderParams& rp, bool blank_only, const char* log_path)'
 if (!$transport.Contains($signature)) { throw 'Could not identify the upstream frame presenter.' }
@@ -70,8 +92,14 @@ $objects = foreach ($name in 'bitmap','hud','mhud','util') {
     $object
 }
 $trialObject = Join-Path $build 'trial.o'
-& $gxx @cpu -std=gnu++98 -Os -ffunction-sections -fdata-sections -I (Join-Path $root 'src') -c $translationUnit -o $trialObject
+& $gxx @cpu -std=gnu++98 -Os -ffunction-sections -fdata-sections -I (Join-Path $root 'src') -I $source -I $hook -c $translationUnit -o $trialObject
 if ($LASTEXITCODE) { throw 'DisplaySink compilation failed.' }
+if (!$HostCompilerBin) {
+    $clientObject = Join-Path $build 'kombi_client.o'
+    & $gxx @cpu -std=gnu++98 -Os -ffunction-sections -fdata-sections -c (Join-Path $hook 'kombi_client.cpp') -o $clientObject
+    if ($LASTEXITCODE) { throw 'Guidance client compilation failed.' }
+    $objects += $clientObject
+}
 $linker = if ($HostCompilerBin) { $gxx } else { $gcc }
 & $linker @cpu '-Wl,--gc-sections' -static-libgcc $trialObject @objects @libraries -o $output
 if ($LASTEXITCODE) { throw 'G30 trial link failed.' }

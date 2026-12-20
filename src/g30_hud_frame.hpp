@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#ifndef HUDPLUS_G30_HUD_FRAME_HPP
+#define HUDPLUS_G30_HUD_FRAME_HPP
+
+#include <string.h>
+#include "hg_kombi.hpp"
+#include "hg_render.hpp"
+
+extern "C" {
+#include "mhud.h"
+}
+
+static bool renderTrialFrame(uint8_t* backing, int stride, uint16_t sequence, int rpm, char gear) {
+    if (!backing || stride < cp::hg::kBackingWidth * 4) return false;
+    static struct bmp image;
+    bmp_init(&image, 250, 116, 0);
+    mh_frame(&image, rpm, gear, "");
+    for (int y = 0; y < cp::hg::kBackingHeight; ++y) {
+        memset(backing + (size_t)y * stride, 0, cp::hg::kBackingWidth * 4);
+    }
+    if (!cp::hg::encodeG30MetadataBgra(backing, sequence, cp::hg::META_HUD_MAP)) return false;
+    const int top = (cp::hg::kHudSinkHeight - image.h) / 2;
+    const int left = (cp::hg::kHudSinkWidth - image.w) / 2;
+    for (int y = 0; y < image.h; ++y) {
+        uint8_t* row = backing + (size_t)(y + top + cp::hg::kContentY) * stride + left * 4;
+        for (int x = 0; x < image.w; ++x) {
+            uint32_t pixel = image.px[y * image.w + x];
+            row[x * 4] = (uint8_t)pixel;
+            row[x * 4 + 1] = (uint8_t)(pixel >> 8);
+            row[x * 4 + 2] = (uint8_t)(pixel >> 16);
+            row[x * 4 + 3] = (uint8_t)(pixel >> 24);
+        }
+    }
+    return true;
+}
+
+#endif

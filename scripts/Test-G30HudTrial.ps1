@@ -38,7 +38,7 @@ trap 'exit 143' 15
 cat > $file || exit 4
 if [ $(wc -c < $file) -ne TRIAL_BYTES ]; then echo 'Upload size check failed.' >&2; exit 4; fi
 chmod 700 $file || exit 4
-echo 'Running HUD Plus trial at 3200 RPM in Park.'
+echo 'Running HUD Plus trial at 3200 RPM in Park using synthetic cluster guidance.'
 $file --parked-no-route 3200 P
 result=$?
 echo
@@ -62,7 +62,7 @@ $options = @(
 )
 
 Write-Host 'Keep the car parked with the HUD enabled and BMW and phone navigation cancelled.'
-Write-Host 'Watch the windshield for the rev bar and P during the 12-second trial after SSH connects.'
+Write-Host 'Watch the windshield for the rev bar and P during the 25-second trial after setup.'
 Write-Host "Saving the run log to $log"
 $process = Start-Process -FilePath $ssh -ArgumentList ($options + $command) -NoNewWindow -Wait -PassThru -RedirectStandardInput $binary.FullName -RedirectStandardOutput $log -RedirectStandardError $stderr
 

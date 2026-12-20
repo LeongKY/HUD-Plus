@@ -1,34 +1,43 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Included after the reference DisplaySink and QNX Screen implementation.
-extern "C" {
-#include "mhud.h"
-}
-
-static bool renderTrialFrame(uint8_t* backing, int stride, uint16_t sequence, int rpm, char gear) {
-    if (!backing || stride < cp::hg::kBackingWidth * 4) return false;
-    static struct bmp image;
-    bmp_init(&image, 250, 116, 0);
-    mh_frame(&image, rpm, gear, "");
-    for (int y = 0; y < cp::hg::kBackingHeight; ++y) {
-        memset(backing + (size_t)y * stride, 0, cp::hg::kBackingWidth * 4);
-    }
-    if (!cp::hg::encodeG30MetadataBgra(backing, sequence, cp::hg::META_HUD_MAP)) return false;
-    const int top = (cp::hg::kHudSinkHeight - image.h) / 2;
-    const int left = (cp::hg::kHudSinkWidth - image.w) / 2;
-    for (int y = 0; y < image.h; ++y) {
-        uint8_t* row = backing + (size_t)(y + top + cp::hg::kContentY) * stride + left * 4;
-        for (int x = 0; x < image.w; ++x) {
-            uint32_t pixel = image.px[y * image.w + x];
-            row[x * 4] = (uint8_t)pixel;
-            row[x * 4 + 1] = (uint8_t)(pixel >> 8);
-            row[x * 4 + 2] = (uint8_t)(pixel >> 16);
-            row[x * 4 + 3] = (uint8_t)(pixel >> 24);
-        }
-    }
-    return true;
-}
+#include "g30_hud_frame.hpp"
 
 #ifndef HUDPLUS_G30_PREVIEW_ONLY
+#include "g30_hud_guidance.hpp"
+
+static int postParkedSample(DisplaySinkClient& sink, SecondaryScreenOutput& screen,
+                            int rpm, char gear, const char* log) {
+    const int64_t sinkDeadline = mono_ms() + 8000;
+    while (!g_quit && sink.sink().kind != cp::hg::SINK_HUD && mono_ms() < sinkDeadline) {
+        bool switched = false;
+        if (!sink.pump(switched, log)) return 4;
+        sleep_ms(50);
+    }
+    if (g_quit) return 130;
+    if (sink.sink().kind != cp::hg::SINK_HUD || !screen.open(log)) {
+        fprintf(stderr, "Did not receive the windshield sink. See %s.\n", log);
+        return 4;
+    }
+
+    const int64_t deadline = mono_ms() + 25000;
+    unsigned posts = 0;
+    while (!g_quit && posts < 100 && mono_ms() < deadline) {
+        bool switched = false;
+        if (!sink.pump(switched, log) || sink.sink().kind != cp::hg::SINK_HUD ||
+            !screen.present((uint16_t)(0x5679u + posts), rpm, gear, log)) {
+            fprintf(stderr, "Windshield sink or frame posting failed after %u posts. See %s.\n", posts, log);
+            return 5;
+        }
+        if (++posts == 1) {
+            puts("First frame posted. Check the windshield during the 25-second test.");
+            fflush(stdout);
+        }
+        sleep_ms(250);
+    }
+    printf("Posted %u windshield frames.\n", posts);
+    return g_quit ? 130 : posts ? 0 : 5;
+}
+
 static int runTrial(int rpm, char gear) {
     const char* log = "/dev/shmem/hudplus-g30-trial.log";
     struct utsname unit;
@@ -45,26 +54,49 @@ static int runTrial(int rpm, char gear) {
     SecondaryScreenOutput screen;
     if (!screen.probeSecondaryDisplay(log) || !alias.acquire(log) ||
         !sink.open("160.48.199.96", "160.48.199.120", log) ||
-        sink.sink().kind != cp::hg::SINK_HUD || !screen.open(log)) {
-        fprintf(stderr, "Could not open the G30 windshield sink. See %s.\n", log);
+        (sink.sink().kind != cp::hg::SINK_HUD && sink.sink().kind != cp::hg::SINK_CLUSTER)) {
+        fprintf(stderr, "Could not open the G30 display sink. See %s.\n", log);
         return 3;
     }
-    const int64_t deadline = mono_ms() + 12000;
-    for (unsigned posts = 0; !g_quit && posts < 48 && mono_ms() < deadline; ) {
-        bool switched = false;
-        if (!sink.pump(switched, log) || sink.sink().kind != cp::hg::SINK_HUD ||
-            !screen.present((uint16_t)(0x5679u + posts), rpm, gear, log)) {
-            fprintf(stderr, "Windshield sink or frame posting failed after %u posts. See %s.\n", posts, log);
-            return 4;
-        }
-        if (++posts == 1) {
-            puts("First frame posted. Check the windshield during the 12-second test.");
-            fflush(stdout);
-        }
-        sleep_ms(250);
+    if (g_quit) return 130;
+
+    nbt::kombinav::KombiClient client("160.48.199.96", 30502, 1200);
+    std::vector<nbt::kombinav::Frame> replay;
+    if (!hudplus::g30::buildReplay(replay)) {
+        fprintf(stderr, "Could not prepare the NBT-AAD replay.\n");
+        return 4;
     }
-    puts("Trial finished. Screen posting alone does not establish windshield visibility.");
-    return 0;
+    std::string detail;
+    std::vector<nbt::kombinav::Frame> request(1);
+    const int64_t setupDeadline = mono_ms() + 30000;
+    size_t sent = 0;
+    bool attempted = false;
+    while (sent < replay.size() && !g_quit && mono_ms() < setupDeadline) {
+        request[0] = replay[sent];
+        attempted = attempted || sent >= 2; // The first two calls only check and configure the resource.
+        if (client.send(request, &detail) != nbt::kombinav::KombiClient::kOk) break;
+        ++sent;
+        bool switched = false;
+        if (!sink.pump(switched, log)) {
+            detail = "display sink disconnected";
+            break;
+        }
+    }
+    int result;
+    if (sent == replay.size() && detail.empty() && !g_quit) {
+        printf("Cluster acknowledged %u synthetic guidance messages.\n", (unsigned)sent);
+        result = postParkedSample(sink, screen, rpm, gear, log);
+    } else {
+        fprintf(stderr, "Replay stopped after %u messages (%s).\n", (unsigned)sent,
+                g_quit ? "interrupted" : detail.empty() ? "setup timeout" : detail.c_str());
+        result = g_quit ? 130 : 4;
+    }
+    if (attempted && !hudplus::g30::cancelReplay(client, detail)) {
+        fprintf(stderr, "Cluster cleanup could not be confirmed (%s).\n", detail.c_str());
+        return 6;
+    }
+    if (attempted) puts("Cluster acknowledged PiP detach and guidance cancellation.");
+    return result;
 }
 #endif
 
