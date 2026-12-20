@@ -218,16 +218,6 @@ void mh_frame(struct bmp *b, int rpm, char gear, const char *mode)
     mh_part(b, rpm, gear, mode, 0);
 }
 
-void mh_g30_frame(struct bmp *b, int rpm, char gear, const char *mode)
-{
-    mh_frame(b, rpm, gear, "");
-    if (mode && *mode) {
-        const u32 color = *mode == 'C' ? MH_WHITE : (*mode == 'E' ? MH_LIGHT_BLUE : MH_RED);
-        const int width = text(b, mh_txt, NF(mh_txt), mode, 0, 0, 2, color, 1);
-        text(b, mh_txt, NF(mh_txt), mode, 60 - (width + 1) / 2, 96, 2, color, 0);
-    }
-}
-
 /* Reduce antialiasing shades on the F15 so flat colours encode into longer RLE runs. */
 static u32 f15_pixel(u32 c, int night)
 {
@@ -307,7 +297,6 @@ void mh_f15_minimal_frame(struct bmp *b, char gear, const char *mode, int night)
     }
 }
 
-#if defined(F30_HUD_LAYOUT_PREVIEW) || defined(F30_HUD_PLUS_WORKER)
 enum { F30_LEFT = 25, F30_TOP = 18, F30_WIDTH = 200, F30_HEIGHT = 93 };
 
 void mh_f30_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int minimal, int shift_stage, int rpm_max)
@@ -328,6 +317,7 @@ void mh_f30_frame(struct bmp *b, int rpm, char gear, const char *mode, int night
             b->px[(F30_TOP + y) * b->w + F30_LEFT + x] = source.px[(y * 150 / F30_HEIGHT) * 286 + x * 286 / F30_WIDTH];
 }
 
+#if defined(F30_HUD_LAYOUT_PREVIEW) || defined(F30_HUD_PLUS_WORKER)
 void mh_f30_crop_composite(const struct bmp *frame, const struct bmp *background, struct bmp *crop, int *left, int *top)
 {
     int x, y, x0 = frame->w, y0 = frame->h, x1 = -1, y1 = -1;

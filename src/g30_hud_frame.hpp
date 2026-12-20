@@ -5,6 +5,7 @@
 #include <string.h>
 #include "hg_kombi.hpp"
 #include "hg_render.hpp"
+#include "hudplus_plugin_ids.h"
 
 extern "C" {
 #include "mhud.h"
@@ -19,8 +20,7 @@ static bool renderTrialFrame(uint8_t* backing, int stride, uint16_t sequence, in
     if (!cp::hg::encodeG30MetadataBgra(backing, sequence, cp::hg::META_HUD_MAP)) return false;
     if (rpm < 0) return true;
     static struct bmp image;
-    bmp_init(&image, 250, 116, 0);
-    mh_g30_frame(&image, rpm, gear, mode);
+    mh_f30_frame(&image, rpm, gear, mode, 0, 0, 0, SLP_REV_MAX_DEFAULT);
     const int top = (cp::hg::kHudSinkHeight - image.h) / 2;
     const int left = (cp::hg::kHudSinkWidth - image.w) / 2;
     for (int y = 0; y < image.h; ++y) {
