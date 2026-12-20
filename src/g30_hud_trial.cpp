@@ -6,15 +6,58 @@
 #include "g30_hud_guidance.hpp"
 #include "g30_hud_vehicle.hpp"
 
-static int postParkedFrames(DisplaySinkClient& sink, SecondaryScreenOutput& screen,
-                            hudplus::g30::VehicleSample sample, bool live, const char* log) {
+enum RunMode { kSample, kLiveParked, kAutomatic };
+
+static bool phoneGuidanceOwnsDisplay() {
+    if (file_exists("/dev/shmem/nbt-aad-kombi-nav.shown") ||
+        file_exists("/dev/shmem/aa-cluster.active")) return true;
+    const long owner = read_pid_file(CP_HG_ALIAS_PATH);
+    if (owner != (long)getpid() && pid_is_alive(owner)) return true;
+    const bool carPlayRunning = pid_is_alive(read_pid_file(CP_HG_PID_PATH));
+    FILE* file = fopen(CP_HG_STATE_PATH, "rb");
+    if (!file) return carPlayRunning;
+    cp_hg_state_t state;
+    const bool complete = fread(&state, sizeof state, 1, file) == 1;
+    fclose(file);
+    const bool valid = complete && state.magic == CP_HG_STATE_MAGIC && state.version == CP_HG_STATE_VERSION &&
+                       state.seq_begin && state.seq_begin == state.seq_end && pid_is_alive(state.owner_pid);
+    return valid ? state.active != CP_HG_ACTIVE_NONE : carPlayRunning;
+}
+
+static bool guidanceIdle() {
+    G30CdsSnapshot snapshot;
+    return hudplus::g30::readSnapshot(G30_CDS_PATH, snapshot) && hudplus::g30::idleGuidance(snapshot) &&
+           !phoneGuidanceOwnsDisplay();
+}
+
+static bool noKnownGuidance() {
+    G30CdsSnapshot snapshot;
+    return !phoneGuidanceOwnsDisplay() &&
+           (!hudplus::g30::readSnapshot(G30_CDS_PATH, snapshot) || snapshot.guidance <= 0);
+}
+
+static pid_t serviceParent;
+
+static bool automaticEnabled() {
+    return (!serviceParent || getppid() == serviceParent) &&
+           file_exists(G30_AUTO_PATH) && !file_exists(G30_PAUSE_PATH);
+}
+
+static bool sessionAllowed(RunMode mode) {
+    if (g_quit) return false;
+    if (mode == kSample) return noKnownGuidance();
+    return guidanceIdle() && (mode != kAutomatic || automaticEnabled());
+}
+
+static int postFrames(DisplaySinkClient& sink, SecondaryScreenOutput& screen,
+                      hudplus::g30::VehicleSample sample, RunMode mode, const char* log) {
     const int64_t sinkDeadline = mono_ms() + 8000;
-    while (!g_quit && sink.sink().kind != cp::hg::SINK_HUD && mono_ms() < sinkDeadline) {
+    while (sessionAllowed(mode) && sink.sink().kind != cp::hg::SINK_HUD && mono_ms() < sinkDeadline) {
         bool switched = false;
         if (!sink.pump(switched, log)) return 4;
         sleep_ms(50);
     }
-    if (g_quit) return 130;
+    if (!sessionAllowed(mode)) return g_quit ? 130 : 0;
     if (sink.sink().kind != cp::hg::SINK_HUD || !screen.open(log)) {
         fprintf(stderr, "Did not receive the windshield sink. See %s.\n", log);
         return 4;
@@ -26,10 +69,10 @@ static int postParkedFrames(DisplaySinkClient& sink, SecondaryScreenOutput& scre
     int previousRpm = -1;
     char previousGear = 0;
     const char* previousMode = "";
-    while (!g_quit && mono_ms() < deadline) {
+    while (sessionAllowed(mode) && (mode == kAutomatic || mono_ms() < deadline)) {
         bool switched = false;
-        if (live && !hudplus::g30::readVehicle(G30_CDS_PATH, sample)) {
-            fprintf(stderr, "Live vehicle data became unavailable. Ending the HUD trial.\n");
+        if (mode != kSample && !hudplus::g30::readVehicle(G30_CDS_PATH, sample)) {
+            fprintf(stderr, "Live vehicle data became unavailable. Releasing the HUD.\n");
             failure = 5;
             break;
         }
@@ -40,10 +83,11 @@ static int postParkedFrames(DisplaySinkClient& sink, SecondaryScreenOutput& scre
             break;
         }
         if (++posts == 1) {
-            puts("First frame posted. Check the windshield during the 25-second test.");
+            puts(mode == kAutomatic ? "Automatic HUD is displaying live vehicle data." :
+                                     "First frame posted. Check the windshield during the 25-second test.");
             fflush(stdout);
         }
-        if (live && (sample.gear != previousGear || strcmp(sample.mode, previousMode) != 0 ||
+        if (mode == kLiveParked && (sample.gear != previousGear || strcmp(sample.mode, previousMode) != 0 ||
                      previousRpm < 0 || abs(sample.rpm - previousRpm) >= 100)) {
             printf("Live CDS: %d RPM, gear %c, mode %s\n", sample.rpm, sample.gear, sample.mode);
             previousRpm = sample.rpm;
@@ -56,6 +100,7 @@ static int postParkedFrames(DisplaySinkClient& sink, SecondaryScreenOutput& scre
     if (posts) {
         unsigned cleared = 0;
         while (cleared < 4) {
+            if (!(mode == kSample ? noKnownGuidance() : guidanceIdle())) break;
             bool switched = false;
             if (!sink.pump(switched, log) || sink.sink().kind != cp::hg::SINK_HUD ||
                 !screen.present((uint16_t)(0x5679u + posts + cleared), -1, sample.gear, sample.mode, log)) break;
@@ -67,21 +112,8 @@ static int postParkedFrames(DisplaySinkClient& sink, SecondaryScreenOutput& scre
     return g_quit ? 130 : failure ? failure : posts ? 0 : 5;
 }
 
-static int runTrial(hudplus::g30::VehicleSample sample, bool live) {
-    const char* log = "/dev/shmem/hudplus-g30-trial.log";
-    struct utsname unit;
-    if (uname(&unit) != 0 || strcmp(unit.nodename, "hu-omap") != 0) {
-        fprintf(stderr, "Run the parked trial on the G30 NBT Evo hu-omap node.\n");
-        return 2;
-    }
-    if (pid_is_alive(read_pid_file(CP_HG_PID_PATH))) {
-        fprintf(stderr, "Stop the CarPlay High-Guidance daemon before the parked trial.\n");
-        return 2;
-    }
-    if (live && !hudplus::g30::readVehicle(G30_CDS_PATH, sample)) {
-        fprintf(stderr, "No live RPM, gear or mode snapshot from the HUD Plus G30 data plugin. Start iDrive and try again.\n");
-        return 7;
-    }
+static int runSession(hudplus::g30::VehicleSample sample, RunMode mode, const char* log) {
+    if (!sessionAllowed(mode)) return g_quit ? 130 : 0;
     VlanAliasLease alias;
     DisplaySinkClient sink;
     SecondaryScreenOutput screen;
@@ -91,7 +123,7 @@ static int runTrial(hudplus::g30::VehicleSample sample, bool live) {
         fprintf(stderr, "Could not open the G30 display sink. See %s.\n", log);
         return 3;
     }
-    if (g_quit) return 130;
+    if (!sessionAllowed(mode)) return g_quit ? 130 : 0;
 
     nbt::kombinav::KombiClient client("160.48.199.96", 30502, 1200);
     std::vector<nbt::kombinav::Frame> replay;
@@ -104,7 +136,7 @@ static int runTrial(hudplus::g30::VehicleSample sample, bool live) {
     const int64_t setupDeadline = mono_ms() + 30000;
     size_t sent = 0;
     bool attempted = false;
-    while (sent < replay.size() && !g_quit && mono_ms() < setupDeadline) {
+    while (sent < replay.size() && sessionAllowed(mode) && mono_ms() < setupDeadline) {
         request[0] = replay[sent];
         attempted = attempted || sent >= 2; // The first two calls only check and configure the resource.
         if (client.send(request, &detail) != nbt::kombinav::KombiClient::kOk) break;
@@ -116,20 +148,72 @@ static int runTrial(hudplus::g30::VehicleSample sample, bool live) {
         }
     }
     int result;
-    if (sent == replay.size() && detail.empty() && !g_quit) {
+    if (sent == replay.size() && detail.empty() && sessionAllowed(mode)) {
         printf("Cluster acknowledged %u synthetic guidance messages.\n", (unsigned)sent);
-        result = postParkedFrames(sink, screen, sample, live, log);
+        result = postFrames(sink, screen, sample, mode, log);
     } else {
         fprintf(stderr, "Replay stopped after %u messages (%s).\n", (unsigned)sent,
                 g_quit ? "interrupted" : detail.empty() ? "setup timeout" : detail.c_str());
         result = g_quit ? 130 : 4;
     }
-    if (attempted && !hudplus::g30::cancelReplay(client, detail)) {
+    if (!attempted) return result;
+    // An active route may use the same factory handle. Release our producer without writing to it.
+    bool (*idle)() = mode == kSample ? noKnownGuidance : guidanceIdle;
+    if (!idle()) {
+        puts("Yielded the display to navigation or unknown guidance state.");
+        return result;
+    }
+    if (!hudplus::g30::cancelReplay(client, detail, idle)) {
+        if (!idle()) {
+            puts("Yielded the display during cleanup.");
+            return result;
+        }
         fprintf(stderr, "Cluster cleanup could not be confirmed (%s).\n", detail.c_str());
         return 6;
     }
-    if (attempted) puts("Cluster acknowledged PiP detach and guidance cancellation.");
+    puts("Cluster acknowledged PiP detach and guidance cancellation.");
     return result;
+}
+
+class DisplayLock {
+public:
+    DisplayLock() : fd_(open(G30_LOCK_PATH, O_RDWR | O_CREAT, 0666)) {}
+    ~DisplayLock() { if (fd_ >= 0) close(fd_); }
+    bool acquire() {
+        if (fd_ < 0) return false;
+        struct flock lock;
+        memset(&lock, 0, sizeof lock);
+        lock.l_type = F_WRLCK;
+        lock.l_whence = SEEK_SET;
+        return fcntl(fd_, F_SETLK, &lock) == 0;
+    }
+private:
+    int fd_;
+};
+
+static int runAutomatic() {
+    serviceParent = getppid();
+    if (serviceParent <= 1 || !automaticEnabled()) return 2;
+    if (!write_pid_file(G30_SERVICE_PID, (long)getpid())) return 2;
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    puts("Automatic G30 HUD started. Waiting for live CDS data and idle navigation.");
+    hudplus::g30::IdleGate idle;
+    bool cleanupFailed = false;
+    int64_t retryAt = 0;
+    while (!g_quit && automaticEnabled()) {
+        hudplus::g30::VehicleSample sample;
+        const bool ready = guidanceIdle() && hudplus::g30::readVehicle(G30_CDS_PATH, sample);
+        const int64_t now = mono_ms();
+        if (!cleanupFailed && idle.ready(now, ready) && now >= retryAt) {
+            const int result = runSession(sample, kAutomatic, G30_SERVICE_LOG);
+            cleanupFailed = result == 6;
+            if (result > 0) retryAt = mono_ms() + 10000;
+            idle.ready(mono_ms(), false);
+        }
+        sleep_ms(250);
+    }
+    unlink(G30_SERVICE_PID);
+    return 0;
 }
 #endif
 
@@ -137,10 +221,11 @@ int main(int argc, char** argv) {
     bool preview = (argc == 5 || argc == 6) && strcmp(argv[1], "--preview") == 0;
     bool parked = (argc == 4 || argc == 5) && strcmp(argv[1], "--parked-no-route") == 0;
     bool live = argc == 2 && strcmp(argv[1], "--live-parked-no-route") == 0;
+    bool automatic = argc == 2 && strcmp(argv[1], "--live-service") == 0;
     const char* mode = preview && argc == 6 ? argv[5] : parked && argc == 5 ? argv[4] : "SPORT";
     char* end = 0;
     long rpm = (preview || parked) ? strtol(argv[2], &end, 10) : -1;
-    if (!live && (rpm < 0 || rpm > 8000 || end == argv[2] || *end ||
+    if (!live && !automatic && (rpm < 0 || rpm > 8000 || end == argv[2] || *end ||
         strlen(argv[3]) != 1 || !strchr("123456789PRND", argv[3][0]) ||
         (strcmp(mode, "COMFORT") && strcmp(mode, "SPORT") &&
          strcmp(mode, "SPORT+") && strcmp(mode, "ECO PRO")))) {
@@ -166,7 +251,23 @@ int main(int argc, char** argv) {
     signal(SIGHUP, on_quit_signal);
     signal(SIGPIPE, SIG_IGN);
     signal(SIGALRM, on_alarm_watchdog);
+    struct utsname unit;
+    if (uname(&unit) != 0 || strcmp(unit.nodename, "hu-omap") != 0) {
+        fprintf(stderr, "Run HUD Plus on the G30 NBT Evo hu-omap node.\n");
+        return 2;
+    }
+    DisplayLock lock;
+    if (!lock.acquire()) {
+        fprintf(stderr, "The G30 HUD display lock is unavailable. Stop the automatic HUD before a manual trial.\n");
+        return 2;
+    }
+    if (automatic) return runAutomatic();
     hudplus::g30::VehicleSample sample = { (int)rpm, live ? 'P' : argv[3][0], mode };
-    return runTrial(sample, live);
+    const RunMode runMode = live ? kLiveParked : kSample;
+    if (!sessionAllowed(runMode) || (live && !hudplus::g30::readVehicle(G30_CDS_PATH, sample))) {
+        fprintf(stderr, "The HUD is busy or live data with idle guidance is unavailable.\n");
+        return 7;
+    }
+    return runSession(sample, runMode, "/dev/shmem/hudplus-g30-trial.log");
 #endif
 }

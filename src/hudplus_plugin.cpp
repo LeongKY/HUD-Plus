@@ -25,6 +25,9 @@
 //   * boot guard: three iDrive starts in a row that end within kStableS of loading the plugin write SLP_DIR/disabled, and
 //     from then on create() returns nothing (the menu is gone; remove the file and restart iDrive to enable it again)
 #include "hudplus_plugin_ids.h"
+#ifdef HUDPLUS_G30_CDS
+#include "g30_cds_snapshot.h"
+#endif
 
 extern "C" {
 void *malloc(__SIZE_TYPE__);
@@ -34,6 +37,9 @@ void *memset(void *, int, __SIZE_TYPE__);
 int open(const char *, int, ...);
 long read(int, void *, unsigned long);
 long write(int, const void *, unsigned long);
+#ifdef HUDPLUS_G30_CDS
+long pwrite(int, const void *, unsigned long, long);
+#endif
 int close(int);
 int unlink(const char *);
 int rename(const char *, const char *);
@@ -279,6 +285,9 @@ struct Inherit {
   unsigned char rest[88 - 24];
 };
 volatile int g_child;  // the last spawned worker, reaped by the watcher
+#ifdef HUDPLUS_G30_CDS
+volatile bool g30Active;
+#endif
 typedef char kInheritIs88Bytes[sizeof(Inherit) == 88 ? 1 : -1];  // libShiftDeck.so's memset(&flags, 0, 88)
 
 char g_envLd[] = "LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib";
@@ -292,14 +301,20 @@ char g_argCat[] = "cat";
 
 void workerStart(const char *why) {
   char b[200];
+#ifdef HUDPLUS_G30_CDS
+  int pid = g_child;
+  const char *workerLog = G30_SERVICE_LOG;
+#else
   int pid = workerPid();
+  const char *workerLog = SLP_WLOG;
+#endif
   if (pid) {
     snprintf(b, sizeof b, "worker already running (pid %d), %s", pid, why);
     logLine(b);
     return;
   }
   g_lastStart = monoS();
-  int nul = open("/dev/null", O_RDWR), out = open(SLP_WLOG, O_WRONLY | O_CREAT | O_APPEND, 0666);
+  int nul = open("/dev/null", O_RDWR), out = open(workerLog, O_WRONLY | O_CREAT | O_APPEND, 0666);
   if (nul < 0) {
     logLine("worker not started: /dev/null did not open");
     if (out >= 0)
@@ -312,9 +327,16 @@ void workerStart(const char *why) {
   in.flags = SPAWN_SIGS;
   sigfillset(in.sigdefault);  // every signal to its default
   sigemptyset(in.sigmask);    // none blocked (SIGTERM must reach it)
+#ifdef HUDPLUS_G30_CDS
+  char exe[] = G30_WORKER_PATH, mode[] = "--live-service";
+  char *argv[] = { exe, mode, 0 };
+  char *envp[] = { g_envLd, g_envPath, 0 };
+  pid = spawn(exe, 3, fds, &in, argv, envp);
+#else
   char *argv[] = { g_argCat, 0 };
   char *envp[] = { g_envLd, g_envPath, g_envIp, g_envAps, g_envMode, g_envDir, g_envPre, 0 };
   pid = spawn("/bin/cat", 3, fds, &in, argv, envp);
+#endif
   int err = pid < 0 ? *__get_errno_ptr() : 0;
   close(nul);
   if (out >= 0)
@@ -330,7 +352,11 @@ void workerStart(const char *why) {
 
 void workerStop(const char *why) {
   char b[120];
+#ifdef HUDPLUS_G30_CDS
+  const int pid = g_child;
+#else
   int pid = workerPid();
+#endif
   if (pid)
     kill(pid, SIGTERM);
   snprintf(b, sizeof b, "worker stop (%s): %s", why, pid ? "SIGTERM sent" : "not running");
@@ -344,8 +370,12 @@ bool onOn(void *, const bmw::Parcel &) {
   g_app->updateModel(SLP_MODEL_ON, g_on);
   logLine(g_on ? "menu: HUD Plus on" : "menu: HUD Plus off");
   if (g_on) {
+#ifdef HUDPLUS_G30_CDS
+    g_lastStart = -1000;
+#else
     unlink(SLP_ASIDE);
     workerStart("menu");
+#endif
   } else {
     workerStop("menu");
   }
@@ -491,14 +521,20 @@ void *frameworkSym(const char *name) {
 }
 
 void writeCar() {
-  char b[160];
 #ifdef HUDPLUS_G30_CDS
   const int mode = *slp_drive_mode_label(g_car[1]) ? g_car[1] : g_car[0];
-  int n = snprintf(b, sizeof b, "%d %d %d %d\n", getpid(), g_car[kRpmProperty], g_car[2], mode);
-  const char* stage = G30_CDS_PATH ".tmp";
-  if (!writeText(stage, b, n) || rename(stage, G30_CDS_PATH) != 0)
-    unlink(stage);
+  static unsigned sequence;
+  if (++sequence == 0) ++sequence;
+  const G30CdsSnapshot snapshot = { sequence, getpid(), g_car[kRpmProperty], g_car[2], mode, g_car[4], sequence };
+  const int fd = open(G30_CDS_PATH, O_WRONLY | O_CREAT, 0666);
+  if (fd < 0) return;
+  // Invalidate the old record before replacing it so a reader can reject an incomplete refresh.
+  const unsigned invalid = 0;
+  if (pwrite(fd, &invalid, sizeof invalid, 0) == sizeof invalid)
+    pwrite(fd, &snapshot, sizeof snapshot, 0);
+  close(fd);
 #else
+  char b[160];
   int n = snprintf(b, sizeof b, "mode %d\nmode35up %d\ngear %d\nshift %d\nnav %d\npwf %d\nspeed %d\ndaynight %d\n",
                    g_car[0], g_car[1], g_car[2], g_car[3], g_car[4], g_car[5], g_car[6], g_car[SLP_CAR_DAY_NIGHT]);
   writeText(SLP_CAR, b, n);
@@ -694,8 +730,8 @@ void runnableNoop(void *) {}
 void runnableRun(void *) {  // on the app thread, kCdsDelayMs after onInit
   typedef bool (*Stub)(void *, const bmw::BasicString<unsigned short> &);
 #ifdef HUDPLUS_G30_CDS
-  static const unsigned properties[] = { 0, 1, 2, kRpmProperty };
-  static const Stub stubs[] = { onMode, onMode35, onGear, onEngineRpm };
+  static const unsigned properties[] = { 0, 1, 2, 4, kRpmProperty };
+  static const Stub stubs[] = { onMode, onMode35, onGear, onNav, onEngineRpm };
   for (unsigned i = 0; i < sizeof properties / sizeof *properties; i++) {
     bmw::BasicString<char> prop(kCarProps[properties[i]]);
     bmw::CdsDelegate d;
@@ -703,7 +739,7 @@ void runnableRun(void *) {  // on the app thread, kCdsDelayMs after onInit
     d.stub = stubs[i];
     g_cds(g_app, prop, 0, d);
   }
-  logLine("G30 CDS: driving.mode, driving.mode35up, driving.gear, engine.RPMSpeed registered");
+  logLine("G30 CDS: drive mode, gear, RPM and navigation.guidanceStatus registered");
 #else
   static const Stub stubs[kCarPropCount] = { onMode, onMode35, onGear, onShift, onNav, onPwf, onSpeed, onDayNight };
   for (unsigned i = 0; i < kCarPropCount; i++) {
@@ -775,13 +811,17 @@ void *watcher(void *) {
       stable = true;
       logLine("boot guard: up for 20 s, this start counts as good");
     }
-#ifndef HUDPLUS_G30_CDS
     if (g_child > 0 && waitpid(g_child, 0, WNOHANG) == g_child) {
       char b[80];
       snprintf(b, sizeof b, "worker %d ended", g_child);
       logLine(b);
       g_child = 0;
     }
+#ifdef HUDPLUS_G30_CDS
+    if (g30Active && !g_child && t >= kFirstStartS && monoS() - g_lastStart >= kRetryS &&
+        pathExists(G30_AUTO_PATH) && !pathExists(G30_PAUSE_PATH))
+      workerStart(g_lastStart < 0 ? "iDrive start" : "automatic G30 restart");
+#else
     if (t >= kFirstStartS && g_on && monoS() - g_lastStart >= kRetryS && !workerPid())
       workerStart(g_lastStart < 0 ? "iDrive start" : "it had ended");
 #endif
@@ -805,8 +845,15 @@ void addAction(bmw::PluginApp *self, unsigned id, bool (*stub)(void *, const bmw
 
 bool appOnInit(bmw::PluginApp *self) {
 #ifdef HUDPLUS_G30_CDS
+  addAction(self, SLP_ACT_ON, onOn);
   const bool ok = self->onInit();
-  if (ok) subscribeCar();
+  if (ok) {
+    g_on = pathExists(G30_AUTO_PATH);
+    self->updateModel(SLP_MODEL_ON, g_on);
+    subscribeCar();
+    g_lastStart = -1000;
+    g30Active = true;
+  }
   return ok;
 #else
   typedef bool (*Stub)(void *, const bmw::Parcel &);
@@ -929,6 +976,8 @@ extern "C" void HUDPlus_destroy(void *app) {
   free(app);
   if (app == g_app) {
 #ifdef HUDPLUS_G30_CDS
+    g30Active = false;
+    workerStop("iDrive plugin shutdown");
     unlink(G30_CDS_PATH);
 #endif
     g_app = 0;

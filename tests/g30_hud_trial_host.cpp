@@ -9,15 +9,29 @@
 
 int main(int argc, char** argv) {
     if (argc < 3) return 2;
-    const bool live = argc == 4 && strcmp(argv[1], "live-frame") == 0;
+    const bool automatic = argc == 4 && strcmp(argv[1], "auto-frame") == 0;
+    const bool live = argc == 4 && (automatic || strcmp(argv[1], "live-frame") == 0);
     if (argc != 3 && !live) return 2;
     const bool blank = strcmp(argv[1], "blank") == 0;
     if (strcmp(argv[1], "frame") == 0 || blank || live) {
         hudplus::g30::VehicleSample sample = { blank ? -1 : 3200, 'P', "SPORT" };
         if (live) {
-            if (!hudplus::g30::readVehicle(argv[3], sample)) {
+            G30CdsSnapshot snapshot;
+            if (!hudplus::g30::readSnapshot(argv[3], snapshot) || !hudplus::g30::decodeVehicle(snapshot, sample)) {
                 fputs("No valid live CDS snapshot.\n", stderr);
                 return 5;
+            }
+            if (automatic) {
+                hudplus::g30::IdleGate gate;
+                const bool idle = hudplus::g30::idleGuidance(snapshot);
+                if (gate.ready(0, idle) || gate.ready(2999, idle) ||
+                    gate.ready(3000, idle) != idle || gate.ready(3001, false) || gate.ready(5999, idle))
+                    return 6;
+                if (!idle) {
+                    puts("Automatic HUD blocked by active or unknown guidance.");
+                    return 7;
+                }
+                puts("Automatic HUD enabled after stable idle guidance.");
             }
             printf("Live CDS: %d RPM, gear %c, mode %s\n", sample.rpm, sample.gear, sample.mode);
         }

@@ -4,11 +4,15 @@
     <entryButton id="1" action="10">
       <properties><property id="23" value="2" /></properties>
     </entryButton>
-    <actions><hmiAction id="10" target="100" /></actions>
+    <actions>
+      <hmiAction id="10" target="100" />
+      <raAction id="21" />
+    </actions>
+    <models><raBoolModel id="51" /></models>
     <hmiStates>
       <hmiState id="100" text="HUD Plus G30">
         <components>
-          <label id="101" text="Vehicle data for the parked HUD Plus test" />
+          <checkbox id="101" action="21" model="51" text="HUD Plus Enable" />
         </components>
       </hmiState>
     </hmiStates>

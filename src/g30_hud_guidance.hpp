@@ -46,13 +46,15 @@ inline bool buildReplay(std::vector<nbt::kombinav::Frame>& frames) {
     return true;
 }
 
-inline bool cancelReplay(nbt::kombinav::KombiClient& client, std::string& detail) {
+inline bool cancelReplay(nbt::kombinav::KombiClient& client, std::string& detail, bool (*idle)() = 0) {
+    if (idle && !idle()) return false;
     client.setTimeoutMs(650);
     std::vector<nbt::kombinav::Frame> frames;
     cp::hg::buildPipDetachFrames(factoryHandle(), frames);
     std::string detachError;
     const bool detached = !frames.empty() &&
         client.send(frames, &detachError) == nbt::kombinav::KombiClient::kOk;
+    if (idle && !idle()) return false;
     const bool stopped = client.cancel(nbt::kombinav::Graph(factoryHandle(), 255), 0, 0, NULL, NULL, &detail);
     if (!detached) {
         detail = "PiP detach failed (" + detachError + ")" + (stopped ? "" : "; " + detail);

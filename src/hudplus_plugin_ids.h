@@ -45,8 +45,15 @@
 
 /* on the persistent partition, in the plugin's own folder (the switches survive a reboot) */
 #define G30_CDS_PATH "/dev/shmem/hudplus-g30-vehicle"
+#define G30_INSTALL_DIR "/var/opt/hmi/data/ID5/Plugins/HUDPlusG30"
+#define G30_AUTO_PATH G30_INSTALL_DIR "/on"
+#define G30_PAUSE_PATH "/dev/shmem/hudplus-g30-pause"
+#define G30_LOCK_PATH "/var/opt/hmi/data/ID5/.hudplus-g30-display.lock"
+#define G30_SERVICE_PID "/dev/shmem/hudplus-g30-service.pid"
+#define G30_SERVICE_LOG "/dev/shmem/hudplus-g30-service.log"
+#define G30_WORKER_PATH G30_INSTALL_DIR "/hudplus-g30-trial"
 #ifdef HUDPLUS_G30_CDS
-#define SLP_DIR "/var/opt/hmi/data/ID5/Plugins/HUDPlusG30"
+#define SLP_DIR G30_INSTALL_DIR
 #else
 #define SLP_DIR "/var/opt/hmi/data/ID5/Plugins/HUDPlus"
 #endif

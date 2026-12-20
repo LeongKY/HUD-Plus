@@ -56,18 +56,19 @@ $stderr = Join-Path $logDirectoryPath "$name.stderr.log"
 $remote = @'
 if [ $(uname -n) != hu-omap ]; then echo 'Connect to the NBT Evo hu-omap node over ENET.' >&2; exit 2; fi
 umask 077
-work=/dev/shmem/hudplus-g30-upload.lock
+work=/var/opt/hmi/data/ID5/.hudplus-g30-operation
 mkdir $work || { echo 'The G30 runner lock already exists or cannot be created.' >&2; exit 3; }
 plugins=/var/opt/hmi/data/ID5/Plugins
 install=$plugins/HUDPlusG30
 installed=$install/hudplus-g30-trial
 payload=$work/upload
+pause=/dev/shmem/hudplus-g30-pause
 stage=$plugins/.hudplus-g30-stage.$$
 backup=$plugins/.hudplus-g30-backup.$$
 
 remove_plugin_files() {
     [ -d "$1" ] || return 0
-    for file in hudplus-g30-trial libHUDPlusG30.so HUDPlusG30.manifest HUDPlusG30.xml manifest-template boot_pending boot_strikes disabled starts events.log; do
+    for file in hudplus-g30-trial libHUDPlusG30.so HUDPlusG30.manifest HUDPlusG30.xml manifest-template on boot_pending boot_strikes disabled starts events.log; do
         rm -f "$1/$file" || return 1
     done
     rmdir "$1" 2>/dev/null || echo "Extra files remain at $1."
@@ -75,7 +76,7 @@ remove_plugin_files() {
 cleanup() {
     if [ -d $backup ] && [ ! -e $install ]; then mv $backup $install; fi
     remove_plugin_files $stage
-    rm -f $payload
+    rm -f $payload $pause
     rmdir $work
 }
 trap 'cleanup' 0
@@ -91,6 +92,24 @@ esac
 unpack() {
     dd if=$payload of="$stage/$3" bs=1 skip="$1" count="$2" 2>/dev/null &&
         [ "$(wc -c < "$stage/$3")" -eq "$2" ]
+}
+automatic_pid() {
+    [ -r /dev/shmem/hudplus-g30-service.pid ] || return 1
+    read pid < /dev/shmem/hudplus-g30-service.pid || return 1
+    case "$pid" in ''|*[!0-9]*|0|1) return 1 ;; esac
+    kill -0 "$pid" 2>/dev/null
+}
+pause_automatic() {
+    : > $pause || return 1
+    remaining=20
+    while automatic_pid; do
+        if [ "$remaining" -eq 0 ]; then
+            echo 'The automatic HUD did not stop. Retry after restarting iDrive.' >&2
+            return 1
+        fi
+        remaining=$((remaining - 1))
+        sleep 1
+    done
 }
 case TRIAL_ACTION in
   install)
@@ -119,24 +138,40 @@ TRIAL_INSTALL_LAYOUT
     chmod 755 $stage $stage/libHUDPlusG30.so || exit 4
     chmod 644 $stage/HUDPlusG30.manifest $stage/HUDPlusG30.xml || exit 4
     chmod 700 $stage/hudplus-g30-trial || exit 4
+    if [ -e $install/on ] || ! grep -q 'HUD Plus Enable' $install/HUDPlusG30.xml 2>/dev/null; then
+        (: > $stage/on && chmod 644 $stage/on) || exit 4
+    fi
+    pause_automatic || exit 4
     if [ -d $install ]; then mv $install $backup || exit 4; fi
     mv $stage $install || exit 4
     remove_plugin_files $backup || echo "Previous files remain at $backup."
-    echo 'HUD Plus G30 prerelease installed. Restart iDrive before starting a live parked trial.'
+    echo 'HUD Plus G30 installed. Restart iDrive to load the automatic HUD.'
     exit 0
     ;;
   uninstall)
     if [ -e $install ] && [ ! -f $install/HUDPlusG30.manifest ]; then
         echo 'The existing G30 plugin folder has no HUD Plus manifest.' >&2; exit 4
     fi
+    pause_automatic || exit 4
     remove_plugin_files $install || exit 4
     echo 'HUD Plus G30 prerelease removed. Restart iDrive to unload the data plugin.'
     exit 0
     ;;
   runinstalled)
-    if [ ! -x $installed ]; then echo 'Install the HUD Plus G30 prerelease first.' >&2; exit 4; fi
-    $installed --live-parked-no-route
-    result=$?
+    if [ ! -f $installed ] || [ ! -f $install/HUDPlusG30.manifest ]; then
+        echo 'Install the HUD Plus G30 prerelease first.' >&2; exit 4
+    fi
+    if automatic_pid; then
+        echo "Automatic HUD worker is running (PID $pid)."
+    elif [ -e $install/on ]; then
+        echo 'Automatic HUD is enabled. Restart iDrive if the worker has not started.'
+    else
+        echo 'Automatic HUD is disabled in the iDrive HUD Plus G30 menu.'
+    fi
+    if [ -r /dev/shmem/hudplus-g30-service.log ]; then
+        tail -n 120 /dev/shmem/hudplus-g30-service.log
+    fi
+    result=0
     ;;
   uploadrun)
     chmod 700 $payload || exit 4
@@ -172,9 +207,7 @@ $options = @(
 )
 
 Write-Host 'Keep the car parked with the HUD enabled and BMW and phone navigation cancelled.'
-if ($Action -eq 'RunInstalled') {
-    Write-Host 'Watch for live RPM, gear and drive mode during the 25-second trial.'
-} elseif ($Action -eq 'UploadRun') {
+if ($Action -eq 'UploadRun') {
     Write-Host "Watch for the rev bar, P and $($DriveMode.ToUpperInvariant()) during the 25-second trial after setup."
 }
 Write-Host "Saving the run log to $log"
@@ -212,7 +245,7 @@ Write-Host "Run log saved to $log"
 if ($process.ExitCode) {
     throw "The G30 trial exited with code $($process.ExitCode). See the saved run log."
 }
-if ($Action -in @('UploadRun', 'RunInstalled')) {
+if ($Action -eq 'UploadRun') {
     Write-Host 'Check the windshield result. A successful run only confirms the frame was posted.'
 } else {
     Get-Content -LiteralPath $log | Write-Host

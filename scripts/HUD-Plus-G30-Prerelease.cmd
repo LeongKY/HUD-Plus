@@ -1,7 +1,7 @@
 @echo off
 setlocal
-echo HUD Plus G30 parked prerelease
-choice /c IRUQ /m "Install or update (I), run parked test (R), uninstall (U), quit (Q)"
+echo HUD Plus G30 automatic prerelease
+choice /c IRUQ /m "Install or update (I), read status and logs (R), uninstall (U), quit (Q)"
 if errorlevel 4 exit /b 0
 if errorlevel 3 goto uninstall
 if errorlevel 2 goto run

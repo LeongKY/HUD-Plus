@@ -6,6 +6,7 @@
 #include <signal.h>
 
 #include "hudplus_plugin_ids.h"
+#include "g30_cds_snapshot.h"
 
 namespace hudplus {
 namespace g30 {
@@ -26,22 +27,49 @@ inline char gearLabel(int raw) {
     }
 }
 
-inline bool readVehicle(const char* path, VehicleSample& sample) {
+inline bool readSnapshot(const char* path, G30CdsSnapshot& snapshot) {
     FILE* file = fopen(path, "r");
     if (!file) return false;
-    int publisher, rpm, gearCode, modeCode;
-    char extra;
-    const int fields = fscanf(file, "%9d %5d %3d %3d %c", &publisher, &rpm, &gearCode, &modeCode, &extra);
+    const bool complete = fread(&snapshot, sizeof snapshot, 1, file) == 1;
     fclose(file);
-    if (fields != 4 || publisher <= 1 || kill(publisher, 0) != 0 || rpm < 0 || rpm > 9999) return false;
-    const char gear = gearLabel(gearCode);
-    const char* mode = slp_drive_mode_label(modeCode);
+    return complete && snapshot.begin && snapshot.begin == snapshot.end &&
+           snapshot.publisher > 1 && kill(snapshot.publisher, 0) == 0;
+}
+
+inline bool decodeVehicle(const G30CdsSnapshot& snapshot, VehicleSample& sample) {
+    if (snapshot.rpm < 0 || snapshot.rpm > 9999) return false;
+    const char gear = gearLabel(snapshot.gear);
+    const char* mode = slp_drive_mode_label(snapshot.mode);
     if (!gear || !*mode) return false;
-    sample.rpm = rpm;
+    sample.rpm = snapshot.rpm;
     sample.gear = gear;
     sample.mode = mode;
     return true;
 }
+
+inline bool readVehicle(const char* path, VehicleSample& sample) {
+    G30CdsSnapshot snapshot;
+    return readSnapshot(path, snapshot) && decodeVehicle(snapshot, sample);
+}
+
+inline bool idleGuidance(const G30CdsSnapshot& snapshot) {
+    return snapshot.guidance == 0;
+}
+
+class IdleGate {
+public:
+    IdleGate() : idleSince_(-1) {}
+    bool ready(long long now, bool safe) {
+        if (!safe) {
+            idleSince_ = -1;
+            return false;
+        }
+        if (idleSince_ < 0) idleSince_ = now;
+        return now - idleSince_ >= 3000;
+    }
+private:
+    long long idleSince_;
+};
 
 }
 }
