@@ -3,21 +3,29 @@ param(
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9.-]*$')]
     [string]$HeadUnit = '169.254.199.119',
     [ValidateRange(1, 65535)][int]$Port = 22,
-    [string]$BinaryPath = (Join-Path $PSScriptRoot '../out/g30-hud-trial/hudplus-g30-trial'),
-    [string]$LogDirectory = (Join-Path $PSScriptRoot '../out/g30-hud-trial/logs'),
+    [string]$BinaryPath,
+    [string]$LogDirectory,
     [string]$SshPath = 'ssh.exe',
-    [ValidateSet('COMFORT', 'SPORT', 'SPORT+', 'ECO PRO')][string]$DriveMode = 'SPORT'
+    [ValidateSet('COMFORT', 'SPORT', 'SPORT+', 'ECO PRO')][string]$DriveMode = 'SPORT',
+    [ValidateSet('UploadRun', 'Install', 'RunInstalled', 'Uninstall')][string]$Action = 'UploadRun'
 )
 
 $ErrorActionPreference = 'Stop'
-$binary = Get-Item -LiteralPath $BinaryPath
-if ($binary.PSIsContainer -or $binary.Length -eq 0) {
-    throw 'Select the built QNX hudplus-g30-trial executable.'
+$upload = $Action -in @('UploadRun', 'Install')
+$binaryLength = 0
+if ($upload) {
+    if (!$BinaryPath) { $BinaryPath = Join-Path $PSScriptRoot '../out/g30-hud-trial/hudplus-g30-trial' }
+    $binary = Get-Item -LiteralPath $BinaryPath
+    if ($binary.PSIsContainer -or $binary.Length -eq 0) {
+        throw 'Select the built QNX hudplus-g30-trial executable.'
+    }
+    $binaryLength = $binary.Length
 }
 $ssh = (Get-Command $SshPath -CommandType Application).Source
 $hostKeys = '+ssh-rsa'
 if ((& $ssh -Q key) -contains 'ssh-dss') { $hostKeys += ',ssh-dss' }
 
+if (!$LogDirectory) { $LogDirectory = Join-Path $PSScriptRoot '../out/g30-hud-trial/logs' }
 [void](New-Item -ItemType Directory -Force -Path $LogDirectory)
 $logDirectoryPath = (Resolve-Path -LiteralPath $LogDirectory).Path
 $runId = [guid]::NewGuid().ToString('N')
@@ -31,14 +39,46 @@ if [ $(uname -n) != hu-omap ]; then echo 'Connect to the NBT Evo hu-omap node ov
 umask 077
 work=/dev/shmem/hudplus-g30-upload.lock
 mkdir $work || { echo 'The G30 runner lock already exists or cannot be created.' >&2; exit 3; }
-file=$work/hudplus-g30-trial
-trap 'rm -f $file; rmdir $work' 0
+install=/var/opt/hmi/data/ID5/HUDPlus-G30-Prerelease
+installed=$install/hudplus-g30-trial
+stage=$work/hudplus-g30-trial
+trap 'rm -f $stage; rmdir $work' 0
 trap 'exit 129' 1
 trap 'exit 130' 2
 trap 'exit 143' 15
-cat > $file || exit 4
-if [ $(wc -c < $file) -ne TRIAL_BYTES ]; then echo 'Upload size check failed.' >&2; exit 4; fi
-chmod 700 $file || exit 4
+case TRIAL_ACTION in
+  install)
+    mkdir -p $install || exit 4
+    stage=$install/.hudplus-g30-trial.new
+    ;;
+  uninstall)
+    rm -f $installed || exit 4
+    if [ -d $install ]; then rmdir $install 2>/dev/null || true; fi
+    echo 'HUD Plus G30 prerelease removed.'
+    exit 0
+    ;;
+esac
+case TRIAL_ACTION in
+  uploadrun|install)
+    cat > $stage || exit 4
+    if [ $(wc -c < $stage) -ne TRIAL_BYTES ]; then echo 'Upload size check failed.' >&2; exit 4; fi
+    chmod 700 $stage || exit 4
+    ;;
+esac
+case TRIAL_ACTION in
+  install)
+    mv -f $stage $installed || exit 4
+    echo 'HUD Plus G30 prerelease installed. Use RunInstalled to start a parked trial.'
+    exit 0
+    ;;
+  runinstalled)
+    file=$installed
+    if [ ! -x $file ]; then echo 'Install the HUD Plus G30 prerelease first.' >&2; exit 4; fi
+    ;;
+  uploadrun)
+    file=$stage
+    ;;
+esac
 echo 'Running HUD Plus trial at 3200 RPM in Park with TRIAL_DRIVE_MODE using synthetic cluster guidance.'
 $file --parked-no-route 3200 P 'TRIAL_DRIVE_MODE'
 result=$?
@@ -52,7 +92,8 @@ fi
 exit $result
 '@
 # The remote script is one OpenSSH argument and contains no double quotes.
-$remote = $remote.Replace('TRIAL_BYTES', [string]$binary.Length).Replace([string][char]13, '')
+$remote = $remote.Replace('TRIAL_BYTES', [string]$binaryLength).Replace([string][char]13, '')
+$remote = $remote.Replace('TRIAL_ACTION', $Action.ToLowerInvariant())
 $remote = $remote.Replace('TRIAL_DRIVE_MODE', $DriveMode.ToUpperInvariant())
 $command = '"' + $remote + '"'
 $options = @(
@@ -64,9 +105,17 @@ $options = @(
 )
 
 Write-Host 'Keep the car parked with the HUD enabled and BMW and phone navigation cancelled.'
-Write-Host "Watch for the rev bar, P and $($DriveMode.ToUpperInvariant()) during the 25-second trial after setup."
+if ($Action -in @('UploadRun', 'RunInstalled')) {
+    Write-Host "Watch for the rev bar, P and $($DriveMode.ToUpperInvariant()) during the 25-second trial after setup."
+}
 Write-Host "Saving the run log to $log"
-$process = Start-Process -FilePath $ssh -ArgumentList ($options + $command) -NoNewWindow -Wait -PassThru -RedirectStandardInput $binary.FullName -RedirectStandardOutput $log -RedirectStandardError $stderr
+$stream = @{ RedirectStandardOutput = $log; RedirectStandardError = $stderr }
+if ($upload) {
+    $stream.RedirectStandardInput = $binary.FullName
+} else {
+    $options = @('-n') + $options
+}
+$process = Start-Process -FilePath $ssh -ArgumentList ($options + $command) -NoNewWindow -Wait -PassThru @stream
 
 if ((Get-Item -LiteralPath $stderr).Length -gt 0) {
     Add-Content -LiteralPath $log -Value ([Environment]::NewLine + '--- SSH and trial errors ---')
@@ -79,4 +128,8 @@ Write-Host "Run log saved to $log"
 if ($process.ExitCode) {
     throw "The G30 trial exited with code $($process.ExitCode). See the saved run log."
 }
-Write-Host 'Check the windshield result. A successful run only confirms the frame was posted.'
+if ($Action -in @('UploadRun', 'RunInstalled')) {
+    Write-Host 'Check the windshield result. A successful run only confirms the frame was posted.'
+} else {
+    Get-Content -LiteralPath $log | Write-Host
+}
