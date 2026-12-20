@@ -13,6 +13,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $upload = $Action -in @('UploadRun', 'Install')
 $binaryLength = 0
+$parts = @()
+$installLayout = @()
 if ($upload) {
     if (!$BinaryPath) { $BinaryPath = Join-Path $PSScriptRoot '../out/g30-hud-trial/hudplus-g30-trial' }
     $binary = Get-Item -LiteralPath $BinaryPath
@@ -20,6 +22,23 @@ if ($upload) {
         throw 'Select the built QNX hudplus-g30-trial executable.'
     }
     $binaryLength = $binary.Length
+    if ($Action -eq 'Install') {
+        $parts = @(
+            $binary.FullName
+            (Join-Path $PSScriptRoot '../out/g30-hud-trial/libHUDPlusG30.so')
+            (Join-Path $PSScriptRoot '../plugin/HUDPlusG30.manifest')
+            (Join-Path $PSScriptRoot '../plugin/HUDPlusG30.xml')
+        )
+        $binaryLength = 0
+        $names = 'hudplus-g30-trial', 'libHUDPlusG30.so', 'manifest-template', 'HUDPlusG30.xml'
+        for ($i = 0; $i -lt $parts.Count; $i++) {
+            $part = Get-Item -LiteralPath $parts[$i]
+            if ($part.PSIsContainer -or $part.Length -eq 0) { throw "Invalid prerelease file $($parts[$i])" }
+            $parts[$i] = $part.FullName
+            $installLayout += ('    unpack {0} {1} {2} || exit 4' -f $binaryLength, $part.Length, $names[$i])
+            $binaryLength += $part.Length
+        }
+    }
 }
 $ssh = (Get-Command $SshPath -CommandType Application).Source
 $hostKeys = '+ssh-rsa'
@@ -39,49 +58,93 @@ if [ $(uname -n) != hu-omap ]; then echo 'Connect to the NBT Evo hu-omap node ov
 umask 077
 work=/dev/shmem/hudplus-g30-upload.lock
 mkdir $work || { echo 'The G30 runner lock already exists or cannot be created.' >&2; exit 3; }
-install=/var/opt/hmi/data/ID5/HUDPlus-G30-Prerelease
+plugins=/var/opt/hmi/data/ID5/Plugins
+install=$plugins/HUDPlusG30
 installed=$install/hudplus-g30-trial
-stage=$work/hudplus-g30-trial
-trap 'rm -f $stage; rmdir $work' 0
+payload=$work/upload
+stage=$plugins/.hudplus-g30-stage.$$
+backup=$plugins/.hudplus-g30-backup.$$
+
+remove_plugin_files() {
+    [ -d "$1" ] || return 0
+    for file in hudplus-g30-trial libHUDPlusG30.so HUDPlusG30.manifest HUDPlusG30.xml manifest-template boot_pending boot_strikes disabled starts events.log; do
+        rm -f "$1/$file" || return 1
+    done
+    rmdir "$1" 2>/dev/null || echo "Extra files remain at $1."
+}
+cleanup() {
+    if [ -d $backup ] && [ ! -e $install ]; then mv $backup $install; fi
+    remove_plugin_files $stage
+    rm -f $payload
+    rmdir $work
+}
+trap 'cleanup' 0
 trap 'exit 129' 1
 trap 'exit 130' 2
 trap 'exit 143' 15
 case TRIAL_ACTION in
-  install)
-    mkdir -p $install || exit 4
-    stage=$install/.hudplus-g30-trial.new
+  uploadrun|install)
+    cat > $payload || exit 4
+    if [ $(wc -c < $payload) -ne TRIAL_BYTES ]; then echo 'Upload size check failed.' >&2; exit 4; fi
     ;;
-  uninstall)
-    rm -f $installed || exit 4
-    if [ -d $install ]; then rmdir $install 2>/dev/null || true; fi
-    echo 'HUD Plus G30 prerelease removed.'
+esac
+unpack() {
+    dd if=$payload of="$stage/$3" bs=1 skip="$1" count="$2" 2>/dev/null &&
+        [ "$(wc -c < "$stage/$3")" -eq "$2" ]
+}
+case TRIAL_ACTION in
+  install)
+    mkdir -p $plugins || exit 4
+    mkdir $stage || exit 4
+TRIAL_INSTALL_LAYOUT
+    if [ -e $install ] && [ ! -f $install/HUDPlusG30.manifest ]; then
+        echo 'The existing G30 plugin folder has no HUD Plus manifest.' >&2; exit 4
+    fi
+    used=' '
+    for manifest in $plugins/*/*.manifest /var/opt/hmi/data/ID5/PluginsCoded/*/*.manifest \
+        /opt/hmi/ID5/data/ro/Plugins/*/*.manifest /opt/hmi/ID5/data/ro/PluginsCoded/*/*.manifest; do
+        [ -f "$manifest" ] && [ "$manifest" != $install/HUDPlusG30.manifest ] || continue
+        ids=$(sed -n 's/.*<id>[[:space:]]*\([0-9][0-9]*\)[[:space:]]*<\/id>.*/\1/p' "$manifest") || exit 4
+        for id in $ids; do used="$used$id "; done
+    done
+    connector=
+    for candidate in 230 231 232 233 234 235 236 237 238 239; do
+        case "$used" in *" $candidate "*) continue ;; esac
+        connector=$candidate
+        break
+    done
+    if [ -z "$connector" ]; then echo 'No free HUD Plus iDrive connector.' >&2; exit 4; fi
+    sed "s/G30_CONNECTOR_ID/$connector/g" $stage/manifest-template > $stage/HUDPlusG30.manifest || exit 4
+    rm -f $stage/manifest-template
+    chmod 755 $stage $stage/libHUDPlusG30.so || exit 4
+    chmod 644 $stage/HUDPlusG30.manifest $stage/HUDPlusG30.xml || exit 4
+    chmod 700 $stage/hudplus-g30-trial || exit 4
+    if [ -d $install ]; then mv $install $backup || exit 4; fi
+    mv $stage $install || exit 4
+    remove_plugin_files $backup || echo "Previous files remain at $backup."
+    echo 'HUD Plus G30 prerelease installed. Restart iDrive before starting a live parked trial.'
     exit 0
     ;;
-esac
-case TRIAL_ACTION in
-  uploadrun|install)
-    cat > $stage || exit 4
-    if [ $(wc -c < $stage) -ne TRIAL_BYTES ]; then echo 'Upload size check failed.' >&2; exit 4; fi
-    chmod 700 $stage || exit 4
-    ;;
-esac
-case TRIAL_ACTION in
-  install)
-    mv -f $stage $installed || exit 4
-    echo 'HUD Plus G30 prerelease installed. Use RunInstalled to start a parked trial.'
+  uninstall)
+    if [ -e $install ] && [ ! -f $install/HUDPlusG30.manifest ]; then
+        echo 'The existing G30 plugin folder has no HUD Plus manifest.' >&2; exit 4
+    fi
+    remove_plugin_files $install || exit 4
+    echo 'HUD Plus G30 prerelease removed. Restart iDrive to unload the data plugin.'
     exit 0
     ;;
   runinstalled)
-    file=$installed
-    if [ ! -x $file ]; then echo 'Install the HUD Plus G30 prerelease first.' >&2; exit 4; fi
+    if [ ! -x $installed ]; then echo 'Install the HUD Plus G30 prerelease first.' >&2; exit 4; fi
+    $installed --live-parked-no-route
+    result=$?
     ;;
   uploadrun)
-    file=$stage
+    chmod 700 $payload || exit 4
+    echo 'Running HUD Plus sample at 3200 RPM in Park with TRIAL_DRIVE_MODE.'
+    $payload --parked-no-route 3200 P 'TRIAL_DRIVE_MODE'
+    result=$?
     ;;
 esac
-echo 'Running HUD Plus trial at 3200 RPM in Park with TRIAL_DRIVE_MODE using synthetic cluster guidance.'
-$file --parked-no-route 3200 P 'TRIAL_DRIVE_MODE'
-result=$?
 echo
 echo '--- Head unit HUD log (may include earlier trials) ---'
 if [ -r /dev/shmem/hudplus-g30-trial.log ]; then
@@ -89,13 +152,17 @@ if [ -r /dev/shmem/hudplus-g30-trial.log ]; then
 else
   echo 'The head unit did not produce a HUD log.'
 fi
+if [ -r /dev/shmem/hudplus-g30-cds.log ]; then
+  echo '--- G30 iDrive data plugin log ---'
+  cat /dev/shmem/hudplus-g30-cds.log
+fi
 exit $result
 '@
-# The remote script is one OpenSSH argument and contains no double quotes.
+$remote = $remote.Replace('TRIAL_INSTALL_LAYOUT', ($installLayout -join [char]10))
 $remote = $remote.Replace('TRIAL_BYTES', [string]$binaryLength).Replace([string][char]13, '')
 $remote = $remote.Replace('TRIAL_ACTION', $Action.ToLowerInvariant())
 $remote = $remote.Replace('TRIAL_DRIVE_MODE', $DriveMode.ToUpperInvariant())
-$command = '"' + $remote + '"'
+$command = '"' + $remote.Replace('"', '\"') + '"'
 $options = @(
     '-T', '-p', $Port, '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=ask',
     '-o', "HostKeyAlgorithms=$hostKeys", '-o', 'PubkeyAcceptedAlgorithms=+ssh-rsa',
@@ -105,17 +172,34 @@ $options = @(
 )
 
 Write-Host 'Keep the car parked with the HUD enabled and BMW and phone navigation cancelled.'
-if ($Action -in @('UploadRun', 'RunInstalled')) {
+if ($Action -eq 'RunInstalled') {
+    Write-Host 'Watch for live RPM, gear and drive mode during the 25-second trial.'
+} elseif ($Action -eq 'UploadRun') {
     Write-Host "Watch for the rev bar, P and $($DriveMode.ToUpperInvariant()) during the 25-second trial after setup."
 }
 Write-Host "Saving the run log to $log"
 $stream = @{ RedirectStandardOutput = $log; RedirectStandardError = $stderr }
-if ($upload) {
-    $stream.RedirectStandardInput = $binary.FullName
-} else {
-    $options = @('-n') + $options
+$installPayload = $null
+try {
+    if ($Action -eq 'Install') {
+        $installPayload = Join-Path $logDirectoryPath "$name.upload"
+        $output = [IO.File]::Create($installPayload)
+        try {
+            foreach ($part in $parts) {
+                $inputFile = [IO.File]::OpenRead($part)
+                try { $inputFile.CopyTo($output) } finally { $inputFile.Dispose() }
+            }
+        } finally { $output.Dispose() }
+        $stream.RedirectStandardInput = $installPayload
+    } elseif ($upload) {
+        $stream.RedirectStandardInput = $binary.FullName
+    } else {
+        $options = @('-n') + $options
+    }
+    $process = Start-Process -FilePath $ssh -ArgumentList ($options + $command) -NoNewWindow -Wait -PassThru @stream
+} finally {
+    if ($installPayload) { Remove-Item -LiteralPath $installPayload -ErrorAction SilentlyContinue }
 }
-$process = Start-Process -FilePath $ssh -ArgumentList ($options + $command) -NoNewWindow -Wait -PassThru @stream
 
 if ((Get-Item -LiteralPath $stderr).Length -gt 0) {
     Add-Content -LiteralPath $log -Value ([Environment]::NewLine + '--- SSH and trial errors ---')

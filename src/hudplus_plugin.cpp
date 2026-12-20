@@ -38,6 +38,7 @@ int close(int);
 int unlink(const char *);
 int rename(const char *, const char *);
 int kill(int, int);
+int getpid(void);
 int snprintf(char *, unsigned long, const char *, ...);
 // QNX's own spawn() with an explicit fd map and signal settings, as ID6's plugins start their workers (diagnostic_worker.h;
 // spawnl from inside HmiMain3D returned -1 on this car, 2026-11-19, likely because it hands the child every open descriptor).
@@ -463,11 +464,20 @@ typedef void (*PostFn)(bmw::PluginApp *, void *runnable, unsigned delayMs);
 typedef void (*CdsFn)(bmw::PluginApp *, bmw::BasicString<char> &, unsigned, const bmw::CdsDelegate &);
 PostFn g_post;
 CdsFn g_cds;
+#ifdef HUDPLUS_G30_CDS
+const int kRpmProperty = SLP_CAR_DAY_NIGHT + 1;
+const unsigned kCarPropCount = kRpmProperty + 1;
+#else
 const unsigned kCarPropCount = SLP_CAR_DAY_NIGHT + 1;
-int g_car[kCarPropCount] = { -1, -1, -1, -1, -1, -1, -1, -1 };  // raw values of kCarProps
+#endif
+int g_car[kCarPropCount];  // raw values of kCarProps
 const char *const kCarProps[kCarPropCount] = { "driving.mode", "driving.mode35up", "driving.gear", "driving.shiftIndicator",
                                                "navigation.guidanceStatus", "vehicle.statePWF", "driving.speedActual",
-                                               "vehicle.dayNightChangeOver" };
+                                               "vehicle.dayNightChangeOver"
+#ifdef HUDPLUS_G30_CDS
+                                               , "engine.RPMSpeed"
+#endif
+};
 
 void *frameworkSym(const char *name) {
   static const char *const libs[2] = { "libAppFramework.A.so", "libCoreFramework.A.so" };
@@ -482,9 +492,17 @@ void *frameworkSym(const char *name) {
 
 void writeCar() {
   char b[160];
+#ifdef HUDPLUS_G30_CDS
+  const int mode = *slp_drive_mode_label(g_car[1]) ? g_car[1] : g_car[0];
+  int n = snprintf(b, sizeof b, "%d %d %d %d\n", getpid(), g_car[kRpmProperty], g_car[2], mode);
+  const char* stage = G30_CDS_PATH ".tmp";
+  if (!writeText(stage, b, n) || rename(stage, G30_CDS_PATH) != 0)
+    unlink(stage);
+#else
   int n = snprintf(b, sizeof b, "mode %d\nmode35up %d\ngear %d\nshift %d\nnav %d\npwf %d\nspeed %d\ndaynight %d\n",
                    g_car[0], g_car[1], g_car[2], g_car[3], g_car[4], g_car[5], g_car[6], g_car[SLP_CAR_DAY_NIGHT]);
   writeText(SLP_CAR, b, n);
+#endif
 }
 
 // the first integer after "key" (or anywhere, key 0) in the narrowed text; def when none
@@ -530,13 +548,20 @@ bool onCar(int i, const bmw::BasicString<unsigned short> &value) {
   }
   t[n] = 0;
   static const char *const keys[kCarPropCount] = { "\"mode\"", "\"mode\"", 0, "\"shiftIndicator\"", "\"guidanceStatus\"",
-                                                   "\"statePWF\"", "\"speedActual\"", "\"dayNightChangeOver\"" };
+                                                   "\"statePWF\"", "\"speedActual\"", "\"dayNightChangeOver\""
+#ifdef HUDPLUS_G30_CDS
+                                                   , "\"RPMSpeed\""
+#endif
+  };
   int v = intIn(t, keys[i], -1);
   if (i == SLP_CAR_DAY_NIGHT && v != SLP_DAY_NIGHT_DAY && v != SLP_DAY_NIGHT_NIGHT)
     return true;  // No-change or invalid notices leave the last valid value intact.
   if (v != g_car[i]) {
     g_car[i] = v;
     writeCar();
+#ifdef HUDPLUS_G30_CDS
+    if (i == kRpmProperty) return true;
+#endif
     static int speedLogged;
     if (i == 6 && speedLogged++)  // the speed changes all the time: only its first value goes to the log
       return true;
@@ -570,6 +595,11 @@ bool onSpeed(void *, const bmw::BasicString<unsigned short> &v) {
 bool onDayNight(void *, const bmw::BasicString<unsigned short> &v) {
   return onCar(SLP_CAR_DAY_NIGHT, v);
 }
+#ifdef HUDPLUS_G30_CDS
+bool onEngineRpm(void *, const bmw::BasicString<unsigned short> &v) {
+  return onCar(kRpmProperty, v);
+}
+#endif
 
 // extra car data, to find out names: up to SLP_NX property names from SLP_DIR/car-extra (one per line), else guesses for
 // the tyre pressure monitor; every change goes to the log (raw text) and all values to SLP_XCAR
@@ -663,6 +693,18 @@ CarRunnable g_carRunnable;
 void runnableNoop(void *) {}
 void runnableRun(void *) {  // on the app thread, kCdsDelayMs after onInit
   typedef bool (*Stub)(void *, const bmw::BasicString<unsigned short> &);
+#ifdef HUDPLUS_G30_CDS
+  static const unsigned properties[] = { 0, 1, 2, kRpmProperty };
+  static const Stub stubs[] = { onMode, onMode35, onGear, onEngineRpm };
+  for (unsigned i = 0; i < sizeof properties / sizeof *properties; i++) {
+    bmw::BasicString<char> prop(kCarProps[properties[i]]);
+    bmw::CdsDelegate d;
+    d.object = g_app;
+    d.stub = stubs[i];
+    g_cds(g_app, prop, 0, d);
+  }
+  logLine("G30 CDS: driving.mode, driving.mode35up, driving.gear, engine.RPMSpeed registered");
+#else
   static const Stub stubs[kCarPropCount] = { onMode, onMode35, onGear, onShift, onNav, onPwf, onSpeed, onDayNight };
   for (unsigned i = 0; i < kCarPropCount; i++) {
     bmw::BasicString<char> prop(kCarProps[i]);
@@ -688,9 +730,12 @@ void runnableRun(void *) {  // on the app thread, kCdsDelayMs after onInit
     snprintf(b, sizeof b, "car data: %d extra names registered (car-extra or the tyre guesses)", g_xn);
     logLine(b);
   }
+#endif
 }
 
 void subscribeCar() {
+  for (unsigned i = 0; i < kCarPropCount; i++)
+    g_car[i] = -1;
   writeCar();  // all unknown until the first values
   g_post = reinterpret_cast<PostFn>(frameworkSym("_ZN3bmw9PluginApp4postEPNS_8RunnableEj"));
   g_cds = reinterpret_cast<CdsFn>(
@@ -730,6 +775,7 @@ void *watcher(void *) {
       stable = true;
       logLine("boot guard: up for 20 s, this start counts as good");
     }
+#ifndef HUDPLUS_G30_CDS
     if (g_child > 0 && waitpid(g_child, 0, WNOHANG) == g_child) {
       char b[80];
       snprintf(b, sizeof b, "worker %d ended", g_child);
@@ -738,6 +784,7 @@ void *watcher(void *) {
     }
     if (t >= kFirstStartS && g_on && monoS() - g_lastStart >= kRetryS && !workerPid())
       workerStart(g_lastStart < 0 ? "iDrive start" : "it had ended");
+#endif
   }
   return 0;
 }
@@ -757,6 +804,11 @@ void addAction(bmw::PluginApp *self, unsigned id, bool (*stub)(void *, const bmw
 }
 
 bool appOnInit(bmw::PluginApp *self) {
+#ifdef HUDPLUS_G30_CDS
+  const bool ok = self->onInit();
+  if (ok) subscribeCar();
+  return ok;
+#else
   typedef bool (*Stub)(void *, const bmw::Parcel &);
   static const Stub rpm[SLP_RPM_N] = {
     onRpm<0>, onRpm<1>, onRpm<2>, onRpm<3>, onRpm<4>, onRpm<5>, onRpm<6>, onRpm<7>, onRpm<8>, onRpm<9>,
@@ -789,6 +841,7 @@ bool appOnInit(bmw::PluginApp *self) {
   logLine(ok ? "onInit: handlers registered, base onInit ok" : "onInit: handlers registered, base onInit FAILED");
   subscribeCar();
   return ok;
+#endif
 }
 
 }  // namespace
@@ -818,7 +871,9 @@ extern "C" void *HUDPlus_create(bmw::IDispatcher &disp, const char *name, const 
   writeText(p, "1\n", 2);
   snprintf(b, sizeof b, "create (%s), boot guard: %d short start(s) before this one", name ? name : "?", strikes);
   logLine(b);
+#ifndef HUDPLUS_G30_CDS
   unlink(SLP_ASIDE);
+#endif
   {  // the permanent event log (shared with the worker): one line per iDrive start
     int n = readInt(SLP_F_STARTS, 0) + 1;
     writeInt(SLP_F_STARTS, n);
@@ -852,7 +907,9 @@ extern "C" void *HUDPlus_create(bmw::IDispatcher &disp, const char *name, const 
   g_vtbl[2 + kSlotOnInit] = reinterpret_cast<void *>(&appOnInit);
   *reinterpret_cast<void ***>(obj) = g_vtbl + 2;
   g_app = reinterpret_cast<bmw::PluginApp *>(obj);
+#ifndef HUDPLUS_G30_CDS
   loadSettings();
+#endif
   static bool watching;
   int tid;
   if (!watching && pthread_create(&tid, 0, watcher, 0) != 0)
@@ -870,8 +927,12 @@ extern "C" void HUDPlus_destroy(void *app) {
   void **vt = *reinterpret_cast<void ***>(app);  // vtable[0] = complete destructor, without free
   reinterpret_cast<void (*)(void *)>(vt[0])(app);
   free(app);
-  if (app == g_app)
+  if (app == g_app) {
+#ifdef HUDPLUS_G30_CDS
+    unlink(G30_CDS_PATH);
+#endif
     g_app = 0;
+  }
 }
 
 struct pai {
@@ -883,5 +944,9 @@ struct pai {
   void *destroy;
 };
 __attribute__((used, visibility("default"))) struct pai pluginAppInfo = {
+#ifdef HUDPLUS_G30_CDS
+  1, "HUD Plus G30", "hudplus-g30", 1, (void *)HUDPlus_create, (void *)HUDPlus_destroy
+#else
   1, "HUD Plus", "hudplus", 1, (void *)HUDPlus_create, (void *)HUDPlus_destroy
+#endif
 };

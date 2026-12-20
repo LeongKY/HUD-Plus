@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<pluginApps>
+  <pluginApp applicationType="VehicleInformation" applicationWeight="212" text="HUD Plus G30">
+    <entryButton id="1" action="10">
+      <properties><property id="23" value="2" /></properties>
+    </entryButton>
+    <actions><hmiAction id="10" target="100" /></actions>
+    <hmiStates>
+      <hmiState id="100" text="HUD Plus G30">
+        <components>
+          <label id="101" text="Vehicle data for the parked HUD Plus test" />
+        </components>
+      </hmiState>
+    </hmiStates>
+  </pluginApp>
+</pluginApps>

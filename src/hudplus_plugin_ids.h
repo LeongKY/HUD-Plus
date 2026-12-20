@@ -44,7 +44,12 @@
 #define SLP_DAY_NIGHT_NIGHT 2
 
 /* on the persistent partition, in the plugin's own folder (the switches survive a reboot) */
+#define G30_CDS_PATH "/dev/shmem/hudplus-g30-vehicle"
+#ifdef HUDPLUS_G30_CDS
+#define SLP_DIR "/var/opt/hmi/data/ID5/Plugins/HUDPlusG30"
+#else
 #define SLP_DIR "/var/opt/hmi/data/ID5/Plugins/HUDPlus"
+#endif
 #define SLP_F_ON "on"                /* exists: the shift indicator runs */
 #define SLP_F_SHIFT_INDICATOR_OFF "shift-indicator-off"
 #define SLP_F_NIGHT "night-mode"
@@ -65,13 +70,30 @@
 #define SLP_CAR "/dev/shmem/hudplus-car" /* car data: mode, mode35up, gear, shift, nav, pwf, speed, daynight */
 #define SLP_PID "/dev/shmem/hudplus.pid"     /* the worker's pid */
 #define SLP_ASIDE "/dev/shmem/hudplus-aside" /* exists while the worker leaves the HUD to another client */
+#ifdef HUDPLUS_G30_CDS
+#define SLP_PLOG "/dev/shmem/hudplus-g30-cds.log"
+#else
 #define SLP_PLOG "/dev/shmem/hudplus-plugin.log"
+#endif
 #define SLP_WLOG "/dev/shmem/hudplus.log"
 
 static inline int slp_rev_max(int rpm)
 {
     return rpm >= SLP_REV_MAX_FIRST && rpm <= SLP_REV_MAX_DEFAULT && rpm % SLP_REV_MAX_STEP == 0
         ? rpm : SLP_REV_MAX_DEFAULT;
+}
+
+static inline const char *slp_drive_mode_label(int raw)
+{
+    switch (raw) {
+    case 2: case 9: return "COMFORT+";
+    case 3: return "COMFORT";
+    case 4: return "SPORT";
+    case 5: return "SPORT+";
+    case 7: return "ECO PRO";
+    case 8: return "ECO PRO+";
+    default: return "";
+    }
 }
 
 #endif

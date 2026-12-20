@@ -5,14 +5,25 @@
 
 #include "g30_hud_frame.hpp"
 #include "g30_hud_guidance.hpp"
+#include "g30_hud_vehicle.hpp"
 
 int main(int argc, char** argv) {
-    if (argc != 3) return 2;
+    if (argc < 3) return 2;
+    const bool live = argc == 4 && strcmp(argv[1], "live-frame") == 0;
+    if (argc != 3 && !live) return 2;
     const bool blank = strcmp(argv[1], "blank") == 0;
-    if (strcmp(argv[1], "frame") == 0 || blank) {
+    if (strcmp(argv[1], "frame") == 0 || blank || live) {
+        hudplus::g30::VehicleSample sample = { blank ? -1 : 3200, 'P', "SPORT" };
+        if (live) {
+            if (!hudplus::g30::readVehicle(argv[3], sample)) {
+                fputs("No valid live CDS snapshot.\n", stderr);
+                return 5;
+            }
+            printf("Live CDS: %d RPM, gear %c, mode %s\n", sample.rpm, sample.gear, sample.mode);
+        }
         const int stride = cp::hg::kBackingWidth * 4;
         std::vector<uint8_t> frame(stride * cp::hg::kBackingHeight);
-        if (!renderTrialFrame(&frame[0], stride, 0x6520, blank ? -1 : 3200, 'P', "SPORT")) return 3;
+        if (!renderTrialFrame(&frame[0], stride, 0x6520, sample.rpm, sample.gear, sample.mode)) return 3;
         FILE* file = fopen(argv[2], "wb");
         if (!file) return 3;
         const bool wrote = fwrite(&frame[0], 1, frame.size(), file) == frame.size();

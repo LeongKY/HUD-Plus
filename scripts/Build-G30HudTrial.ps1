@@ -104,3 +104,6 @@ $linker = if ($HostCompilerBin) { $gxx } else { $gcc }
 & $linker @cpu '-Wl,--gc-sections' -static-libgcc $trialObject @objects @libraries -o $output
 if ($LASTEXITCODE) { throw 'G30 trial link failed.' }
 Get-FileHash -LiteralPath $output
+if (!$HostCompilerBin) {
+    & "$PSScriptRoot/Build-F15HudPlus.ps1" -SdkRoot $SdkRoot -G30DataPlugin
+}
