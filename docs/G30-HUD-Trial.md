@@ -1,6 +1,6 @@
 # G30 HUD Plus parked test
 
-This test targets the G30 with NBT Evo iDrive 6, 6WB, factory HUD and `NBTevo_Y21432J`. It posts HUD Plus’s M-style rev bar and gear into the G30 windshield DisplaySink. Supply a sample RPM and gear so the parked test can run without changing gears or revving the engine.
+This test targets the G30 with NBT Evo iDrive 6, 6WB, factory HUD and `NBTevo_Y21432J`. It shows HUD Plus’s M-style rev bar, gear and drive mode in the windshield. The parked test uses sample values of 3,200 RPM, Park and SPORT.
 
 The trial opens the factory video layer by replaying NBT-AAD's synthetic guidance model on the cluster's existing guidance handle. It hides the navigation arrow, road name and distance, then posts the HUD Plus frame using its original picture header. The trial needs no route in iDrive or on a phone. It still uses the cluster's guidance service and must have that service to itself during the test.
 
@@ -26,14 +26,20 @@ Keep the car parked. Cancel BMW and phone guidance, disconnect CarPlay and Andro
 .\scripts\Test-G30HudTrial.ps1
 ```
 
+Choose the displayed sample with `-DriveMode`. Supported modes are `COMFORT`, `SPORT`, `SPORT+` and `ECO PRO`.
+
+```powershell
+.\scripts\Test-G30HudTrial.ps1 -DriveMode 'ECO PRO'
+```
+
 The runner defaults to `169.254.199.119:22` and saves a timestamped log under `out/g30-hud-trial/logs`. Use `-HeadUnit` or `-Port` if your ENET SSH setup differs. It removes its temporary copy at exit and saves SSH output and any available HUD log if a run fails.
 
 To run it manually, transfer the binary to `/dev/shmem/hudplus-g30-trial` on the NBT Evo `hu-omap` node.
 
 ```sh
 chmod 755 /dev/shmem/hudplus-g30-trial
-/dev/shmem/hudplus-g30-trial --parked-no-route 3200 P
+/dev/shmem/hudplus-g30-trial --parked-no-route 3200 P SPORT
 cat /dev/shmem/hudplus-g30-trial.log
 ```
 
-Look for the partly filled rev bar and a large **P** in the windshield during the 25-second run. Save the PowerShell log and note what appeared and whether the overlay cleared. The trial posts transparent frames while the HUD sink is still connected, then detaches the video resource, cancels its synthetic guidance and releases its screen and network resources. If cleanup cannot be confirmed, the overlay stays visible or the process is forcibly killed, reboot the head unit to clear the temporary state.
+Look for the partly filled rev bar, a large **P**, and the drive mode directly below **P** during the 25-second run. Save the PowerShell log and note what appeared and whether the overlay cleared. The trial posts transparent frames while the HUD sink is still connected, then detaches the video resource, cancels its synthetic guidance and releases its screen and network resources. If cleanup cannot be confirmed, the overlay stays visible or the process is forcibly killed, reboot the head unit to clear the temporary state.

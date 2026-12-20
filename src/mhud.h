@@ -9,6 +9,7 @@
 #include "bitmap.h"
 #define MH_SHIFT 7200
 void mh_frame(struct bmp *b, int rpm, char gear, const char *mode);
+void mh_g30_frame(struct bmp *b, int rpm, char gear, const char *mode);
 void mh_f15_frame(struct bmp *b, int rpm, char gear, const char *mode, int night, int rpm_max);
 void mh_f15_minimal_frame(struct bmp *b, char gear, const char *mode, int night);
 #ifdef F30_HUD_LAYOUT_PREVIEW

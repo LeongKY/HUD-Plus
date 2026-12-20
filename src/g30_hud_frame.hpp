@@ -10,7 +10,8 @@ extern "C" {
 #include "mhud.h"
 }
 
-static bool renderTrialFrame(uint8_t* backing, int stride, uint16_t sequence, int rpm, char gear) {
+static bool renderTrialFrame(uint8_t* backing, int stride, uint16_t sequence, int rpm, char gear,
+                             const char* mode) {
     if (!backing || stride < cp::hg::kBackingWidth * 4) return false;
     for (int y = 0; y < cp::hg::kBackingHeight; ++y) {
         memset(backing + (size_t)y * stride, 0, cp::hg::kBackingWidth * 4);
@@ -19,7 +20,7 @@ static bool renderTrialFrame(uint8_t* backing, int stride, uint16_t sequence, in
     if (rpm < 0) return true;
     static struct bmp image;
     bmp_init(&image, 250, 116, 0);
-    mh_frame(&image, rpm, gear, "");
+    mh_g30_frame(&image, rpm, gear, mode);
     const int top = (cp::hg::kHudSinkHeight - image.h) / 2;
     const int left = (cp::hg::kHudSinkWidth - image.w) / 2;
     for (int y = 0; y < image.h; ++y) {

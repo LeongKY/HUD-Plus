@@ -218,6 +218,16 @@ void mh_frame(struct bmp *b, int rpm, char gear, const char *mode)
     mh_part(b, rpm, gear, mode, 0);
 }
 
+void mh_g30_frame(struct bmp *b, int rpm, char gear, const char *mode)
+{
+    mh_frame(b, rpm, gear, "");
+    if (mode && *mode) {
+        const u32 color = *mode == 'C' ? MH_WHITE : (*mode == 'E' ? MH_LIGHT_BLUE : MH_RED);
+        const int width = text(b, mh_txt, NF(mh_txt), mode, 0, 0, 2, color, 1);
+        text(b, mh_txt, NF(mh_txt), mode, 60 - (width + 1) / 2, 96, 2, color, 0);
+    }
+}
+
 /* Reduce antialiasing shades on the F15 so flat colours encode into longer RLE runs. */
 static u32 f15_pixel(u32 c, int night)
 {

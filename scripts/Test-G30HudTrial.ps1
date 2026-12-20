@@ -5,7 +5,8 @@ param(
     [ValidateRange(1, 65535)][int]$Port = 22,
     [string]$BinaryPath = (Join-Path $PSScriptRoot '../out/g30-hud-trial/hudplus-g30-trial'),
     [string]$LogDirectory = (Join-Path $PSScriptRoot '../out/g30-hud-trial/logs'),
-    [string]$SshPath = 'ssh.exe'
+    [string]$SshPath = 'ssh.exe',
+    [ValidateSet('COMFORT', 'SPORT', 'SPORT+', 'ECO PRO')][string]$DriveMode = 'SPORT'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,8 +39,8 @@ trap 'exit 143' 15
 cat > $file || exit 4
 if [ $(wc -c < $file) -ne TRIAL_BYTES ]; then echo 'Upload size check failed.' >&2; exit 4; fi
 chmod 700 $file || exit 4
-echo 'Running HUD Plus trial at 3200 RPM in Park using synthetic cluster guidance.'
-$file --parked-no-route 3200 P
+echo 'Running HUD Plus trial at 3200 RPM in Park with TRIAL_DRIVE_MODE using synthetic cluster guidance.'
+$file --parked-no-route 3200 P 'TRIAL_DRIVE_MODE'
 result=$?
 echo
 echo '--- Head unit HUD log (may include earlier trials) ---'
@@ -52,6 +53,7 @@ exit $result
 '@
 # The remote script is one OpenSSH argument and contains no double quotes.
 $remote = $remote.Replace('TRIAL_BYTES', [string]$binary.Length).Replace([string][char]13, '')
+$remote = $remote.Replace('TRIAL_DRIVE_MODE', $DriveMode.ToUpperInvariant())
 $command = '"' + $remote + '"'
 $options = @(
     '-T', '-p', $Port, '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=ask',
@@ -62,7 +64,7 @@ $options = @(
 )
 
 Write-Host 'Keep the car parked with the HUD enabled and BMW and phone navigation cancelled.'
-Write-Host 'Watch the windshield for the rev bar and P during the 25-second trial after setup.'
+Write-Host "Watch for the rev bar, P and $($DriveMode.ToUpperInvariant()) during the 25-second trial after setup."
 Write-Host "Saving the run log to $log"
 $process = Start-Process -FilePath $ssh -ArgumentList ($options + $command) -NoNewWindow -Wait -PassThru -RedirectStandardInput $binary.FullName -RedirectStandardOutput $log -RedirectStandardError $stderr
 

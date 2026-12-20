@@ -53,15 +53,15 @@ if ($end -lt 0) { throw 'Could not identify the upstream route controller bounda
 $transport = $transport.Substring(0, $end) + "#endif$nl"
 $transport = $transport.Replace(('    unlink(CP_HG_READY_PATH);' + $nl + '    unlink(CP_HG_PID_PATH);' + $nl), '')
 $transport = $transport.Replace('#include "../hook/kombi/kombi_client.hpp"',
-    ('#include <stdint.h>' + $nl + 'static bool renderTrialFrame(uint8_t*, int, uint16_t, int, char);'))
+    ('#include <stdint.h>' + $nl + 'static bool renderTrialFrame(uint8_t*, int, uint16_t, int, char, const char*);'))
 $signature = 'bool present(uint16_t picture_seq, unsigned meta_profile, int inset_w, int inset_h,' + $nl +
     '                 const cp::hg::RenderParams& rp, bool blank_only, const char* log_path)'
 if (!$transport.Contains($signature)) { throw 'Could not identify the upstream frame presenter.' }
-$transport = $transport.Replace($signature, 'bool present(uint16_t picture_seq, int rpm, char gear, const char* log_path)')
+$transport = $transport.Replace($signature, 'bool present(uint16_t picture_seq, int rpm, char gear, const char* mode, const char* log_path)')
 $start = $transport.IndexOf('        if (!cp::hg::renderBackingFrameBgra(')
 $end = $transport.IndexOf('            alarm(0);', $start)
 $transport = $transport.Substring(0, $start) +
-    "        if (!renderTrialFrame((uint8_t*)mem, stride, picture_seq, rpm, gear)) {$nl" +
+    "        if (!renderTrialFrame((uint8_t*)mem, stride, picture_seq, rpm, gear, mode)) {$nl" +
     $transport.Substring($end)
 $transport += '#include "g30_hud_trial.cpp"' + $nl
 $translationUnit = Join-Path $source 'trial.cpp'
