@@ -1,4 +1,6 @@
-# HUD Plus G30 1.0.7-g30.3
+# HUD Plus G30 1.0.7-g30.4
+
+This installer hotfix supports head units that lack the `rmdir` command. The HUD worker and iDrive plugin are the same binaries as in `1.0.7-g30.3`.
 
 This noncommercial prerelease targets the BMW G30 with NBT Evo iDrive 6, 6WB, the factory windshield HUD, and head-unit software `NBTevo_Y21432J`. The existing full HUD Plus layout shows RPM, gear, and drive mode from iDrive's Car Data Service. The worker starts with iDrive and waits for valid vehicle data and confirmed idle navigation. It releases the HUD when navigation takes over and resumes after navigation has been idle for three seconds.
 
@@ -17,6 +19,18 @@ The launcher uses `169.254.199.119:22`. Use PowerShell if your address or port d
 ```
 
 Choose **U** to remove the live prerelease from the head unit, then restart iDrive to unload the data plugin. Windows logs stay in the extracted folder.
+
+## Recover from exit code 3 after installing g30.3
+
+If the install log says the HUD was installed and reports that `rmdir` could not execute, the old installer may have left its operation lock. Use **R** in this package to save status and head-unit logs before restarting or uninstalling.
+
+Close any other HUD Plus launcher or install session. Open PowerShell in this package and run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Test-G30HudTrial.ps1 -Action Uninstall -RecoverStaleLock
+```
+
+The recovery option removes an empty legacy lock and refuses recovery if the folder contains files or a maintenance pause is active. Restart iDrive after uninstall.
 
 ## Verification
 

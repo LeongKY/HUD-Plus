@@ -7,10 +7,14 @@ param(
     [string]$LogDirectory,
     [string]$SshPath = 'ssh.exe',
     [ValidateSet('COMFORT', 'SPORT', 'SPORT+', 'ECO PRO')][string]$DriveMode = 'SPORT',
-    [ValidateSet('UploadRun', 'Install', 'RunInstalled', 'Uninstall')][string]$Action = 'UploadRun'
+    [ValidateSet('UploadRun', 'Install', 'RunInstalled', 'Uninstall')][string]$Action = 'UploadRun',
+    [switch]$RecoverStaleLock
 )
 
 $ErrorActionPreference = 'Stop'
+if ($RecoverStaleLock -and $Action -notin @('Install', 'Uninstall')) {
+    throw '-RecoverStaleLock requires -Action Install or Uninstall.'
+}
 $upload = $Action -in @('UploadRun', 'Install')
 $binaryLength = 0
 $parts = @()
@@ -57,7 +61,6 @@ $remote = @'
 if [ $(uname -n) != hu-omap ]; then echo 'Connect to the NBT Evo hu-omap node over ENET.' >&2; exit 2; fi
 umask 077
 work=/var/opt/hmi/data/ID5/.hudplus-g30-operation
-mkdir $work || { echo 'The G30 runner lock already exists or cannot be created.' >&2; exit 3; }
 plugins=/var/opt/hmi/data/ID5/Plugins
 install=$plugins/HUDPlusG30
 installed=$install/hudplus-g30-trial
@@ -66,23 +69,44 @@ pause=/dev/shmem/hudplus-g30-pause
 stage=$plugins/.hudplus-g30-stage.$$
 backup=$plugins/.hudplus-g30-backup.$$
 
+remove_empty_directory() {
+    [ -d "$1" ] && [ ! -L "$1" ] || return 1
+    for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        if [ -e "$entry" ] || [ -L "$entry" ]; then return 1; fi
+    done
+    rm -r "$1"
+}
 remove_plugin_files() {
+    [ ! -L "$1" ] || return 1
     [ -d "$1" ] || return 0
     for file in hudplus-g30-trial libHUDPlusG30.so HUDPlusG30.manifest HUDPlusG30.xml manifest-template on boot_pending boot_strikes disabled starts events.log; do
         rm -f "$1/$file" || return 1
     done
-    rmdir "$1" 2>/dev/null || echo "Extra files remain at $1."
+    remove_empty_directory "$1" || echo "Directory kept at $1 because it could not be removed empty."
 }
 cleanup() {
     if [ -d $backup ] && [ ! -e $install ]; then mv $backup $install; fi
     remove_plugin_files $stage
     rm -f $payload $pause
-    rmdir $work
+    remove_empty_directory $work
 }
-trap 'cleanup' 0
-trap 'exit 129' 1
-trap 'exit 130' 2
-trap 'exit 143' 15
+if [ TRIAL_ACTION != runinstalled ]; then
+    if [ RECOVER_STALE_LOCK = 1 ] && [ -d $work ]; then
+        if [ -e $pause ] || ! remove_empty_directory $work; then
+            echo 'The lock is not an empty legacy lock or a maintenance pause is active. No lock was removed.' >&2
+            exit 3
+        fi
+        echo 'Removed the empty legacy G30 operation lock.'
+    fi
+    mkdir $work || {
+        echo 'Could not acquire the G30 operation lock. Close all other launchers before recovering a stale lock.' >&2
+        exit 3
+    }
+    trap 'result=$?; if ! cleanup && [ "$result" -eq 0 ]; then echo "Could not clean up the G30 operation lock." >&2; result=4; fi; exit "$result"' 0
+    trap 'exit 129' 1
+    trap 'exit 130' 2
+    trap 'exit 143' 15
+fi
 case TRIAL_ACTION in
   uploadrun|install)
     cat > $payload || exit 4
@@ -158,6 +182,8 @@ TRIAL_INSTALL_LAYOUT
     exit 0
     ;;
   runinstalled)
+    if [ -e $work ]; then echo 'The G30 operation lock is present. Collecting status without changing it.'; fi
+    if [ -e $pause ]; then echo 'The G30 maintenance pause is active.'; fi
     if [ ! -f $installed ] || [ ! -f $install/HUDPlusG30.manifest ]; then
         echo 'Install the HUD Plus G30 prerelease first.' >&2; exit 4
     fi
@@ -196,6 +222,7 @@ exit $result
 $remote = $remote.Replace('TRIAL_INSTALL_LAYOUT', ($installLayout -join [char]10))
 $remote = $remote.Replace('TRIAL_BYTES', [string]$binaryLength).Replace([string][char]13, '')
 $remote = $remote.Replace('TRIAL_ACTION', $Action.ToLowerInvariant())
+$remote = $remote.Replace('RECOVER_STALE_LOCK', [string][int][bool]$RecoverStaleLock)
 $remote = $remote.Replace('TRIAL_DRIVE_MODE', $DriveMode.ToUpperInvariant())
 $command = '"' + $remote.Replace('"', '\"') + '"'
 $options = @(
