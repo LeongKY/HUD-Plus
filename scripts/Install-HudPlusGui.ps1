@@ -34,7 +34,7 @@ $form.Controls.Add($address)
 $profile = [Windows.Forms.ComboBox]::new()
 $profile.DropDownStyle = 'DropDownList'
 $profile.SetBounds(172, 104, 258, 24)
-$profile.Items.AddRange(@('Automatic (F30 fallback)', 'F15', 'F30'))
+$profile.Items.AddRange(@('Automatic (F30 fallback)', 'F15', 'F30', 'G30'))
 $profile.SelectedIndex = 0
 $form.Controls.Add($profile)
 
@@ -72,6 +72,9 @@ $timer = [Windows.Forms.Timer]::new()
 $timer.Interval = 250
 $script:installerProcess = $null
 $script:installerAction = $null
+$script:installerIsG30 = $false
+$script:g30RecoveryAction = $null
+$script:defaultAddress = '169.254.199.99'
 $script:passwordRequest = $null
 $script:askPassPath = $null
 $script:installerOutput = @()
@@ -153,7 +156,17 @@ function Start-InstallerAction([ValidateSet('Install', 'Update', 'Uninstall', 'G
         $password.Focus() | Out-Null
         return
     }
-    if ($Action -eq 'Get logs') {
+    $isG30 = $profile.SelectedItem -eq 'G30'
+    if ($isG30) {
+        $g30Action = switch ($Action) {
+            'Get logs' { 'RunInstalled' }
+            'Uninstall' { 'Uninstall' }
+            default { 'Install' }
+        }
+        $arguments = "-NoProfile -ExecutionPolicy Bypass -File .\Test-G30HudTrial.ps1 -Action $g30Action -HeadUnit $headUnit"
+        if ($script:g30RecoveryAction -eq $Action) { $arguments += ' -RecoverStaleLock' }
+        $program = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    } elseif ($Action -eq 'Get logs') {
         $arguments = "/d /c .\Get-F15HudPlusDriveLog.cmd -HeadUnit $headUnit -Vehicle Auto"
     } else {
         $arguments = "/d /c .\Install-HudPlus.cmd -Action $Action -HeadUnit $headUnit -Restart"
@@ -161,6 +174,8 @@ function Start-InstallerAction([ValidateSet('Install', 'Update', 'Uninstall', 'G
             $arguments += " -Vehicle $($profile.SelectedItem)"
         }
     }
+    if (!$isG30) { $program = "$env:SystemRoot\System32\cmd.exe" }
+    $script:g30RecoveryAction = $null
     $previousEnvironment = @{}
     $activity.Clear()
     try {
@@ -180,7 +195,7 @@ function Start-InstallerAction([ValidateSet('Install', 'Update', 'Uninstall', 'G
             $stream = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
             $script:installerOutput += @{ Path = $path; Reader = [IO.StreamReader]::new($stream) }
         }
-        $script:installerProcess = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" `
+        $script:installerProcess = Start-Process -FilePath $program `
             -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput $paths[0] -RedirectStandardError $paths[1]
         $null = $script:installerProcess.Handle
@@ -197,11 +212,19 @@ function Start-InstallerAction([ValidateSet('Install', 'Update', 'Uninstall', 'G
         }
     }
     $script:installerAction = $Action
+    $script:installerIsG30 = $isG30
     Set-InstallerControls $false
     $status.Text = "$Action in progress."
     $timer.Start()
 }
 
+$profile.Add_SelectedIndexChanged({
+    $newAddress = if ($profile.SelectedItem -eq 'G30') { '169.254.199.119' } else { '169.254.199.99' }
+    if ($address.Text -eq $script:defaultAddress) { $address.Text = $newAddress }
+    $script:defaultAddress = $newAddress
+    $script:g30RecoveryAction = $null
+    $status.Text = if ($profile.SelectedItem -eq 'G30') { 'Select G30 for updates, logs, and removal of a G30 installation.' } else { 'Keep the profile on Automatic for updates.' }
+})
 $install.Add_Click({ Start-InstallerAction Install })
 $update.Add_Click({ Start-InstallerAction Update })
 $uninstall.Add_Click({ Start-InstallerAction Uninstall })
@@ -232,14 +255,24 @@ $timer.Add_Tick({
     if ($null -eq $exitCode) {
         $status.Text = "$script:installerAction ended without reporting a result. See the details below."
         Show-InstallerResult 'HUD Plus installer' Warning
+    } elseif ($exitCode -eq 3 -and $script:installerIsG30 -and $script:installerAction -ne 'Get logs') {
+        $answer = [Windows.Forms.MessageBox]::Show($form,
+            'Close all other HUD Plus installers before continuing. Allow recovery of an empty legacy G30 installer lock?',
+            'G30 installer lock', 'YesNo', 'Warning', 'Button2')
+        if ($answer -eq 'Yes') {
+            $script:g30RecoveryAction = $script:installerAction
+            $status.Text = "Re-enter the SSH password and click $script:installerAction again to recover the lock."
+        } else {
+            $status.Text = 'The G30 installer lock is still present.'
+        }
     } elseif ($exitCode -ne 0) {
         $status.Text = "$script:installerAction failed (exit code $exitCode). See the details below."
         Show-InstallerResult 'HUD Plus installer' Error
     } elseif ($script:installerAction -eq 'Get logs') {
-        $status.Text = 'Log saved as HUD-Plus-drive-diagnostic-*.log in the HUD Plus folder.'
+        $status.Text = if ($script:installerIsG30) { 'G30 log saved under out\g30-hud-trial\logs.' } else { 'Log saved as HUD-Plus-drive-diagnostic-*.log in the HUD Plus folder.' }
         Show-InstallerResult 'Done' Information
     } else {
-        $status.Text = "$script:installerAction completed. If iDrive stays on, hold the volume knob until the screen goes dark."
+        $status.Text = if ($script:installerIsG30) { "$script:installerAction completed. Restart iDrive to apply the G30 changes." } else { "$script:installerAction completed. If iDrive stays on, hold the volume knob until the screen goes dark." }
         Show-InstallerResult 'Done' Information
     }
 })

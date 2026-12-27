@@ -1,5 +1,11 @@
 # HUD Plus changelog
 
+## 1.1.0
+
+- Added **G30** to the Windows HUD profile selector, with install, update, uninstall, and log collection over ENET. Existing Automatic detection continues to serve F15 and F30.
+- Added the shared iDrive settings to G30, including Rev band, Minimal, rev range, shift point, Shift Indicator, Night mode, and the SPORT filter.
+- G30 updates preserve the enable state, settings, and existing connector when available. The installer offers recovery for an empty lock left by an older G30 installer.
+
 ## 1.0.9
 
 - Fixed Android Auto handoff on F30. HUD Plus stays visible while Android Auto is connected without an active route, yields when guidance starts, and returns after the route ends and the HUD is quiet.

@@ -25,6 +25,9 @@
 //   * boot guard: three iDrive starts in a row that end within kStableS of loading the plugin write SLP_DIR/disabled, and
 //     from then on create() returns nothing (the menu is gone; remove the file and restart iDrive to enable it again)
 #include "hudplus_plugin_ids.h"
+#ifdef HUDPLUS_G30_CDS
+#include "g30_cds_snapshot.h"
+#endif
 
 extern "C" {
 void *malloc(__SIZE_TYPE__);
@@ -34,10 +37,14 @@ void *memset(void *, int, __SIZE_TYPE__);
 int open(const char *, int, ...);
 long read(int, void *, unsigned long);
 long write(int, const void *, unsigned long);
+#ifdef HUDPLUS_G30_CDS
+long pwrite(int, const void *, unsigned long, long);
+#endif
 int close(int);
 int unlink(const char *);
 int rename(const char *, const char *);
 int kill(int, int);
+int getpid(void);
 int snprintf(char *, unsigned long, const char *, ...);
 // QNX's own spawn() with an explicit fd map and signal settings, as ID6's plugins start their workers (diagnostic_worker.h;
 // spawnl from inside HmiMain3D returned -1 on this car, 2026-11-19, likely because it hands the child every open descriptor).
@@ -278,6 +285,9 @@ struct Inherit {
   unsigned char rest[88 - 24];
 };
 volatile int g_child;  // the last spawned worker, reaped by the watcher
+#ifdef HUDPLUS_G30_CDS
+volatile bool g30Active;
+#endif
 typedef char kInheritIs88Bytes[sizeof(Inherit) == 88 ? 1 : -1];  // libShiftDeck.so's memset(&flags, 0, 88)
 
 char g_envLd[] = "LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib";
@@ -291,14 +301,20 @@ char g_argCat[] = "cat";
 
 void workerStart(const char *why) {
   char b[200];
+#ifdef HUDPLUS_G30_CDS
+  int pid = g_child;
+  const char *workerLog = G30_SERVICE_LOG;
+#else
   int pid = workerPid();
+  const char *workerLog = SLP_WLOG;
+#endif
   if (pid) {
     snprintf(b, sizeof b, "worker already running (pid %d), %s", pid, why);
     logLine(b);
     return;
   }
   g_lastStart = monoS();
-  int nul = open("/dev/null", O_RDWR), out = open(SLP_WLOG, O_WRONLY | O_CREAT | O_APPEND, 0666);
+  int nul = open("/dev/null", O_RDWR), out = open(workerLog, O_WRONLY | O_CREAT | O_APPEND, 0666);
   if (nul < 0) {
     logLine("worker not started: /dev/null did not open");
     if (out >= 0)
@@ -311,9 +327,16 @@ void workerStart(const char *why) {
   in.flags = SPAWN_SIGS;
   sigfillset(in.sigdefault);  // every signal to its default
   sigemptyset(in.sigmask);    // none blocked (SIGTERM must reach it)
+#ifdef HUDPLUS_G30_CDS
+  char exe[] = G30_WORKER_PATH, mode[] = "--live-service";
+  char *argv[] = { exe, mode, 0 };
+  char *envp[] = { g_envLd, g_envPath, 0 };
+  pid = spawn(exe, 3, fds, &in, argv, envp);
+#else
   char *argv[] = { g_argCat, 0 };
   char *envp[] = { g_envLd, g_envPath, g_envIp, g_envAps, g_envMode, g_envDir, g_envPre, 0 };
   pid = spawn("/bin/cat", 3, fds, &in, argv, envp);
+#endif
   int err = pid < 0 ? *__get_errno_ptr() : 0;
   close(nul);
   if (out >= 0)
@@ -329,7 +352,11 @@ void workerStart(const char *why) {
 
 void workerStop(const char *why) {
   char b[120];
+#ifdef HUDPLUS_G30_CDS
+  const int pid = g_child;
+#else
   int pid = workerPid();
+#endif
   if (pid)
     kill(pid, SIGTERM);
   snprintf(b, sizeof b, "worker stop (%s): %s", why, pid ? "SIGTERM sent" : "not running");
@@ -343,8 +370,12 @@ bool onOn(void *, const bmw::Parcel &) {
   g_app->updateModel(SLP_MODEL_ON, g_on);
   logLine(g_on ? "menu: HUD Plus on" : "menu: HUD Plus off");
   if (g_on) {
+#ifdef HUDPLUS_G30_CDS
+    g_lastStart = -1000;
+#else
     unlink(SLP_ASIDE);
     workerStart("menu");
+#endif
   } else {
     workerStop("menu");
   }
@@ -463,11 +494,20 @@ typedef void (*PostFn)(bmw::PluginApp *, void *runnable, unsigned delayMs);
 typedef void (*CdsFn)(bmw::PluginApp *, bmw::BasicString<char> &, unsigned, const bmw::CdsDelegate &);
 PostFn g_post;
 CdsFn g_cds;
+#ifdef HUDPLUS_G30_CDS
+const int kRpmProperty = SLP_CAR_DAY_NIGHT + 1;
+const unsigned kCarPropCount = kRpmProperty + 1;
+#else
 const unsigned kCarPropCount = SLP_CAR_DAY_NIGHT + 1;
-int g_car[kCarPropCount] = { -1, -1, -1, -1, -1, -1, -1, -1 };  // raw values of kCarProps
+#endif
+int g_car[kCarPropCount];  // raw values of kCarProps
 const char *const kCarProps[kCarPropCount] = { "driving.mode", "driving.mode35up", "driving.gear", "driving.shiftIndicator",
                                                "navigation.guidanceStatus", "vehicle.statePWF", "driving.speedActual",
-                                               "vehicle.dayNightChangeOver" };
+                                               "vehicle.dayNightChangeOver"
+#ifdef HUDPLUS_G30_CDS
+                                               , "engine.RPMSpeed"
+#endif
+};
 
 void *frameworkSym(const char *name) {
   static const char *const libs[2] = { "libAppFramework.A.so", "libCoreFramework.A.so" };
@@ -481,10 +521,25 @@ void *frameworkSym(const char *name) {
 }
 
 void writeCar() {
+#ifdef HUDPLUS_G30_CDS
+  const int mode = *slp_drive_mode_label(g_car[1]) ? g_car[1] : g_car[0];
+  static unsigned sequence;
+  if (++sequence == 0) ++sequence;
+  const G30CdsSnapshot snapshot = { sequence, getpid(), g_car[kRpmProperty], g_car[2], mode, g_car[4],
+                                    g_car[SLP_CAR_DAY_NIGHT], sequence };
+  const int fd = open(G30_CDS_PATH, O_WRONLY | O_CREAT, 0666);
+  if (fd < 0) return;
+  // Invalidate the old record before replacing it so a reader can reject an incomplete refresh.
+  const unsigned invalid = 0;
+  if (pwrite(fd, &invalid, sizeof invalid, 0) == sizeof invalid)
+    pwrite(fd, &snapshot, sizeof snapshot, 0);
+  close(fd);
+#else
   char b[160];
   int n = snprintf(b, sizeof b, "mode %d\nmode35up %d\ngear %d\nshift %d\nnav %d\npwf %d\nspeed %d\ndaynight %d\n",
                    g_car[0], g_car[1], g_car[2], g_car[3], g_car[4], g_car[5], g_car[6], g_car[SLP_CAR_DAY_NIGHT]);
   writeText(SLP_CAR, b, n);
+#endif
 }
 
 // the first integer after "key" (or anywhere, key 0) in the narrowed text; def when none
@@ -530,13 +585,20 @@ bool onCar(int i, const bmw::BasicString<unsigned short> &value) {
   }
   t[n] = 0;
   static const char *const keys[kCarPropCount] = { "\"mode\"", "\"mode\"", 0, "\"shiftIndicator\"", "\"guidanceStatus\"",
-                                                   "\"statePWF\"", "\"speedActual\"", "\"dayNightChangeOver\"" };
+                                                   "\"statePWF\"", "\"speedActual\"", "\"dayNightChangeOver\""
+#ifdef HUDPLUS_G30_CDS
+                                                   , "\"RPMSpeed\""
+#endif
+  };
   int v = intIn(t, keys[i], -1);
   if (i == SLP_CAR_DAY_NIGHT && v != SLP_DAY_NIGHT_DAY && v != SLP_DAY_NIGHT_NIGHT)
     return true;  // No-change or invalid notices leave the last valid value intact.
   if (v != g_car[i]) {
     g_car[i] = v;
     writeCar();
+#ifdef HUDPLUS_G30_CDS
+    if (i == kRpmProperty) return true;
+#endif
     static int speedLogged;
     if (i == 6 && speedLogged++)  // the speed changes all the time: only its first value goes to the log
       return true;
@@ -570,6 +632,11 @@ bool onSpeed(void *, const bmw::BasicString<unsigned short> &v) {
 bool onDayNight(void *, const bmw::BasicString<unsigned short> &v) {
   return onCar(SLP_CAR_DAY_NIGHT, v);
 }
+#ifdef HUDPLUS_G30_CDS
+bool onEngineRpm(void *, const bmw::BasicString<unsigned short> &v) {
+  return onCar(kRpmProperty, v);
+}
+#endif
 
 // extra car data, to find out names: up to SLP_NX property names from SLP_DIR/car-extra (one per line), else guesses for
 // the tyre pressure monitor; every change goes to the log (raw text) and all values to SLP_XCAR
@@ -663,6 +730,18 @@ CarRunnable g_carRunnable;
 void runnableNoop(void *) {}
 void runnableRun(void *) {  // on the app thread, kCdsDelayMs after onInit
   typedef bool (*Stub)(void *, const bmw::BasicString<unsigned short> &);
+#ifdef HUDPLUS_G30_CDS
+  static const unsigned properties[] = { 0, 1, 2, 4, SLP_CAR_DAY_NIGHT, kRpmProperty };
+  static const Stub stubs[] = { onMode, onMode35, onGear, onNav, onDayNight, onEngineRpm };
+  for (unsigned i = 0; i < sizeof properties / sizeof *properties; i++) {
+    bmw::BasicString<char> prop(kCarProps[properties[i]]);
+    bmw::CdsDelegate d;
+    d.object = g_app;
+    d.stub = stubs[i];
+    g_cds(g_app, prop, 0, d);
+  }
+  logLine("G30 CDS: drive mode, gear, RPM, day/night and navigation.guidanceStatus registered");
+#else
   static const Stub stubs[kCarPropCount] = { onMode, onMode35, onGear, onShift, onNav, onPwf, onSpeed, onDayNight };
   for (unsigned i = 0; i < kCarPropCount; i++) {
     bmw::BasicString<char> prop(kCarProps[i]);
@@ -688,9 +767,12 @@ void runnableRun(void *) {  // on the app thread, kCdsDelayMs after onInit
     snprintf(b, sizeof b, "car data: %d extra names registered (car-extra or the tyre guesses)", g_xn);
     logLine(b);
   }
+#endif
 }
 
 void subscribeCar() {
+  for (unsigned i = 0; i < kCarPropCount; i++)
+    g_car[i] = -1;
   writeCar();  // all unknown until the first values
   g_post = reinterpret_cast<PostFn>(frameworkSym("_ZN3bmw9PluginApp4postEPNS_8RunnableEj"));
   g_cds = reinterpret_cast<CdsFn>(
@@ -736,8 +818,14 @@ void *watcher(void *) {
       logLine(b);
       g_child = 0;
     }
+#ifdef HUDPLUS_G30_CDS
+    if (g30Active && !g_child && t >= kFirstStartS && monoS() - g_lastStart >= kRetryS &&
+        pathExists(G30_AUTO_PATH) && !pathExists(G30_PAUSE_PATH))
+      workerStart(g_lastStart < 0 ? "iDrive start" : "automatic G30 restart");
+#else
     if (t >= kFirstStartS && g_on && monoS() - g_lastStart >= kRetryS && !workerPid())
       workerStart(g_lastStart < 0 ? "iDrive start" : "it had ended");
+#endif
   }
   return 0;
 }
@@ -787,7 +875,15 @@ bool appOnInit(bmw::PluginApp *self) {
   else
     showScr();
   logLine(ok ? "onInit: handlers registered, base onInit ok" : "onInit: handlers registered, base onInit FAILED");
+#ifdef HUDPLUS_G30_CDS
+  if (ok) {
+    subscribeCar();
+    g_lastStart = -1000;
+    g30Active = true;
+  }
+#else
   subscribeCar();
+#endif
   return ok;
 }
 
@@ -818,7 +914,9 @@ extern "C" void *HUDPlus_create(bmw::IDispatcher &disp, const char *name, const 
   writeText(p, "1\n", 2);
   snprintf(b, sizeof b, "create (%s), boot guard: %d short start(s) before this one", name ? name : "?", strikes);
   logLine(b);
+#ifndef HUDPLUS_G30_CDS
   unlink(SLP_ASIDE);
+#endif
   {  // the permanent event log (shared with the worker): one line per iDrive start
     int n = readInt(SLP_F_STARTS, 0) + 1;
     writeInt(SLP_F_STARTS, n);
@@ -870,8 +968,14 @@ extern "C" void HUDPlus_destroy(void *app) {
   void **vt = *reinterpret_cast<void ***>(app);  // vtable[0] = complete destructor, without free
   reinterpret_cast<void (*)(void *)>(vt[0])(app);
   free(app);
-  if (app == g_app)
+  if (app == g_app) {
+#ifdef HUDPLUS_G30_CDS
+    g30Active = false;
+    workerStop("iDrive plugin shutdown");
+    unlink(G30_CDS_PATH);
+#endif
     g_app = 0;
+  }
 }
 
 struct pai {
@@ -883,5 +987,9 @@ struct pai {
   void *destroy;
 };
 __attribute__((used, visibility("default"))) struct pai pluginAppInfo = {
+#ifdef HUDPLUS_G30_CDS
+  1, "HUD Plus G30", "hudplus-g30", 1, (void *)HUDPlus_create, (void *)HUDPlus_destroy
+#else
   1, "HUD Plus", "hudplus", 1, (void *)HUDPlus_create, (void *)HUDPlus_destroy
+#endif
 };

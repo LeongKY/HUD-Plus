@@ -2,7 +2,7 @@
 
 **Rev band and Minimal styles for the factory BMW windshield HUD on NBT Evo ID6.**
 
-**[Download HUD Plus v1.0.9 for Windows](https://github.com/LeongKY/HUD-Plus/releases/download/v1.0.9/HUD-Plus-v1.0.9-Windows.zip)** · Includes both prebuilt HUD profiles and the Windows installer.
+**[Download HUD Plus v1.1.0 for Windows](https://github.com/LeongKY/HUD-Plus/releases/download/v1.1.0/HUD-Plus-v1.1.0-Windows.zip)** · Includes the F15, F30, and G30 profiles and the Windows installer.
 
 | Rev band | Minimal |
 | --- | --- |
@@ -13,39 +13,37 @@
 
 ## Install
 
-![HUD Plus v1.0.7 installer window showing Install, Update, Uninstall, and Get logs](docs/images/hud-plus-v1.0.7-installer.png)
-
 > **Disclaimer.** Use HUD Plus at your own risk. Install, configure, update, and test it only while parked. HUD Plus comes without warranty. To the extent permitted by law, contributors are not liable for vehicle or software damage. [Full disclaimer](docs/DISCLAIMER.md)
 
 You’ll need a BMW with **NBT Evo ID6 and a factory windshield HUD**, a Windows PC with the **OpenSSH Client**, an **ENET cable**, and the **head unit’s SSH password**. Check the tested cars before starting. [Compatibility list](docs/COMPATIBILITY.md)
 
-1. **Prepare the installer.** Extract the entire prebuilt ZIP. It includes both profiles. If you’re using a source checkout, [build both profiles](#build-from-source) first.
+1. **Prepare the installer.** Extract the entire prebuilt ZIP. If you’re using a source checkout, [build the profiles](#build-from-source) first.
 2. **Connect to the car.** Park, switch iDrive on, and connect the Windows PC to the car with the ENET cable.
 3. **Run the installer.** Double-click `Install-HudPlus.cmd` in the extracted folder. In a source checkout, open the `scripts` folder to find it. Enter the head unit’s SSH password in the installer window and click **Install**. Progress and the selected HUD profile appear in the window, followed by a **Done** dialog. Automatic selection uses **F30** if the installer can’t identify the profile. [Universal installer](scripts/Install-HudPlus.cmd)
-4. **Enable HUD Plus after iDrive restarts.** The installer requests a restart after a successful install. If iDrive stays on, hold the volume knob until the screen goes dark. After it restarts, open **My Vehicle → HUD Plus**, turn on **HUD+ Enable**, and choose **Rev band** or **Minimal** under **HUD Style**.
+4. **Enable HUD Plus after iDrive restarts.** The F15 and F30 installer requests a restart. On G30, restart iDrive after the installer finishes. Then open **My Vehicle → HUD Plus** or **HUD Plus G30**, check **HUD+ Enable**, and choose **Rev band** or **Minimal** under **HUD Style**.
 
 ### Manual profile or ENET address
 
-In the installer window, leave the profile on **Automatic** or choose **F15** or **F30**. The default head unit address is `169.254.199.99`. If your car uses a different address, enter it in **Head unit address**.
+Choose **G30** explicitly for a G30 with NBT Evo iDrive 6, 6WB, and factory HUD. This selects the G30 installer and its default address, `169.254.199.119`. **Automatic**, **F15**, and **F30** use `169.254.199.99` by default. Enter a different address if your ENET setup uses one.
 
 If `ssh.exe` is missing, enable the Windows OpenSSH Client. If SSH times out or reports a refused connection, check the ENET cable, confirm iDrive is on and SSH is enabled on the head unit, and verify the address.
 
 ## Update or remove
 
-For an update, use an updated prebuilt package or [rebuild both profiles](#build-from-source) from the updated source. With the car parked, turn off **My Vehicle → HUD Plus → HUD+ Enable** before changing an existing installation.
+For an update, use an updated prebuilt package or [rebuild the profiles](#build-from-source). With the car parked, turn off **HUD+ Enable** before changing an existing installation.
 
 Open `Install-HudPlus.cmd`, enter the head unit password, and choose an action.
 
-- **Update** keeps the installed profile, iDrive connector, settings, and logs. It also saves the previous version for rollback. Leave the HUD profile on **Automatic** unless the installer asks you to select the profile of an older installation.
-- **Uninstall** removes the HUD Plus menu and saves the app, settings, and logs on the head unit.
+- For **F15 and F30**, **Update** keeps the installed profile, connector, settings, and logs and saves the previous version for rollback. **Uninstall** removes the menu and saves the app, settings, and logs on the head unit.
+- For **G30**, choose **G30** for updates, uninstall, and logs. Updates retain your enable state, settings, and connector if it is still available. If the installer offers to recover an empty legacy lock, close other installer sessions, confirm, and re-enter the password to retry the same action. Restart iDrive after G30 install, update, or removal.
 
-The installer window shows the result and requests an iDrive restart after either action succeeds.
+The installer window shows the result for each action.
 
 ## HUD styles
 
 Open **My Vehicle → HUD Plus → HUD+ Enable**, then choose a style under **HUD Style**. iDrive saves the selection across restarts.
 
-- **Rev bar range** is available in v1.0.7. Choose **4,000, 5,000, 6,000, 7,000, or 8,000 RPM** under **My Vehicle → HUD Plus → Rev bar range**. The default is **8,000 RPM**. Every range uses whole-number tick labels, the same ending line, and yellow and red end zones. The bar stays full at and above the selected maximum.
+- **Rev bar range** lets you choose **4,000, 5,000, 6,000, 7,000, or 8,000 RPM**. The default is **8,000 RPM**. Every range uses whole-number tick labels, the same ending line, and yellow and red end zones. The bar stays full at and above the selected maximum.
 - **Shift Indicator** controls the top shift light in Rev band. Choose a shift point from **2,000 to 6,500 RPM** in 250 RPM steps. The segments build inward starting 750 RPM below the selected point, then the centre flashes red when the engine reaches it.
 - **Night mode** follows the car’s day/night setting. At night, the RPM labels, gear, Comfort and Comfort+ turn orange. Eco Pro and Eco Pro+ stay light blue, and Sport and Sport+ stay red.
 
@@ -64,9 +62,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-F15HudPl
 
 Each build creates `libHUDPlus.so` and `hudplus-worker.so` in its profile folder, `out/f15-hud-plus` or `out/f30-hud-plus`. If your SDK is outside `C:\QNX650`, add `-SdkRoot` followed by its path to both commands. Keep the output folders in place, then [run the installer](#install).
 
+For G30, build the worker and plugin with `scripts/Build-G30HudTrial.ps1` and the pinned reference checkouts listed in the [G30 build instructions](docs/G30-HUD-Trial.md).
+
 ## Navigation and diagnostics
 
-Factory guidance and active Android Auto guidance take priority. HUD Plus returns once guidance clears and the HUD is quiet. On F30, the overlay can stay visible while Android Auto is connected without a route. On F15, HUD Plus can wait until the phone session ends if the Android Auto route state is unavailable.
+Factory guidance and active Android Auto guidance take priority. HUD Plus returns once guidance clears and the HUD is quiet. On F30, the overlay can stay visible while Android Auto is connected without a route. On F15, HUD Plus can wait until the phone session ends if the Android Auto route state is unavailable. G30 waits for confirmed idle guidance and valid live vehicle data.
 
 - **HUD Plus dropouts.** With ENET connected, enter the head unit password in the installer window and click **Get logs**. The window shows the result and where the log is saved. [Troubleshooting guide](docs/TROUBLESHOOTING.md)
 - **Worker-only testing.** Turn off **HUD+ Enable** before running the installer with `-Action TestWorker`. Pass `-Vehicle F15`, `-Vehicle F30`, or `-TestWorkerPath` pointing to a separate build. Use `-Action RestoreWorker` to roll it back.

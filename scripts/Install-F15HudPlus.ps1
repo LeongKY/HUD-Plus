@@ -93,6 +93,15 @@ L=$D/.hud-plus-install-lock
 operation=HUDPLUS_OPERATION
 requested_profile=HUDPLUS_REQUESTED_PROFILE
 
+case "$operation" in
+    Install|Update|ReplaceShiftLight|Restore|RestoreUpdate|RestoreShiftLight)
+        if [ -f "$D/Plugins/HUDPlusG30/HUDPlusG30.manifest" ]; then
+            echo 'A G30 HUD Plus profile is installed. Select G30 in the installer for G30 operations.' >&2
+            exit 2
+        fi
+        ;;
+esac
+
 find_current() {
     current=
     if [ -f "$P/HUDPlus.manifest" ]; then
