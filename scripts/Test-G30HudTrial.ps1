@@ -269,6 +269,10 @@ if ((Get-Item -LiteralPath $stderr).Length -gt 0) {
 }
 Remove-Item -LiteralPath $stderr
 Write-Host "Run log saved to $log"
+if ($process.ExitCode -eq 3 -and !$RecoverStaleLock -and $Action -in @('Install', 'Uninstall')) {
+    Write-Host 'The operation lock blocked this attempt. Use the launcher to confirm recovery of an empty legacy lock.'
+    exit 3
+}
 if ($process.ExitCode) {
     throw "The G30 trial exited with code $($process.ExitCode). See the saved run log."
 }
