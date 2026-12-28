@@ -6,7 +6,8 @@ param(
     [switch]$F30HudPlus,
     [switch]$RevBandRefreshTest,
     [switch]$RevBandRecoveryTest,
-    [switch]$G30DataPlugin
+    [switch]$G30DataPlugin,
+    [switch]$FSeries6WBTrial
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,10 +19,11 @@ $gcc = Join-Path $bin 'ntoarmv7-gcc.exe'
 $gxx = Join-Path $bin 'ntoarmv7-g++.exe'
 $ld = Join-Path $bin 'ntoarmv7-ld.exe'
 $nm = Join-Path $bin 'ntoarmv7-nm.exe'
-if (@($ShiftLightPreview, $F30LayoutPreview, $F30HudPlus, $RevBandRefreshTest, $RevBandRecoveryTest, $G30DataPlugin).Where({ $_ }).Count -gt 1) {
+if (@($ShiftLightPreview, $F30LayoutPreview, $F30HudPlus, $RevBandRefreshTest, $RevBandRecoveryTest, $G30DataPlugin, $FSeries6WBTrial).Where({ $_ }).Count -gt 1) {
     throw 'Choose one build target.'
 }
 $output = if ($G30DataPlugin) { 'out/g30-hud-trial' }
+    elseif ($FSeries6WBTrial) { 'out/f-series-6wb-trial-worker' }
     elseif ($RevBandRecoveryTest) { 'out/f15-rev-band-recovery-test' }
     elseif ($RevBandRefreshTest) { 'out/f15-rev-band-refresh-test' }
     elseif ($F30LayoutPreview) { 'out/f30-hud-layout-preview' }
@@ -40,6 +42,7 @@ $flags = $cpu + @(
 if ($ShiftLightPreview) { $flags += '-DF15_SHIFT_LIGHT_PREVIEW' }
 if ($F30LayoutPreview) { $flags += '-DF30_HUD_LAYOUT_PREVIEW' }
 if ($F30HudPlus) { $flags += '-DF30_HUD_PLUS_WORKER' }
+if ($FSeries6WBTrial) { $flags += '-DF_SERIES_6WB_TRIAL' }
 if ($RevBandRefreshTest -or $RevBandRecoveryTest) { $flags += '-DF15_REV_BAND_REFRESH_TEST' }
 if ($RevBandRecoveryTest) { $flags += '-DF15_REV_BAND_RECOVERY_TEST' }
 $linkFlags = @('-shared', '-z', 'max-page-size=4096', '-z', 'common-page-size=4096', '--hash-style=sysv', '--exclude-libs', 'ALL')
@@ -57,7 +60,7 @@ if (!$G30DataPlugin) {
     $worker = Join-Path $build 'hudplus-worker.so'
     & $ld @linkFlags -soname hudplus-worker.so -o $worker @objects $support (Join-Path $lib 'libsocket.so.3') (Join-Path $lib 'libc.so.3')
     if ($LASTEXITCODE) { throw 'HUD Plus worker link failed.' }
-    if ($ShiftLightPreview -or $F30LayoutPreview -or $RevBandRefreshTest -or $RevBandRecoveryTest) {
+    if ($ShiftLightPreview -or $F30LayoutPreview -or $RevBandRefreshTest -or $RevBandRecoveryTest -or $FSeries6WBTrial) {
         Get-FileHash -LiteralPath $worker
         return
     }

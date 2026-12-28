@@ -461,6 +461,10 @@ static const struct bmp *bmp_geo(const struct bmp *b)
 }
 
 static int hud_bitmap_segments(int n, u32 wait_ms, u32 *bytes);
+#ifdef F_SERIES_6WB_TRIAL
+static int trial_6wb_parked(struct sl_car *car);
+static volatile u8 trial_6wb_last_segment;
+#endif
 static int hud_bitmap(u16 h, const struct bmp *b, u32 wait_ms, u32 *bytes)
 {
     /* Type with bit 7 set (0x83): the 6WA's own ImageAddBitmap code (KOMBI SWFL 000025A6 002.117.055, the handler at
@@ -555,6 +559,11 @@ static int hud_bitmap_segments(int n, u32 wait_ms, u32 *bytes)
     if (bytes)
         *bytes = (u32)(n + 10 * total);
     for (k = 0; k < total; k++) {
+#ifdef F_SERIES_6WB_TRIAL
+        struct sl_car car;
+        if (!trial_6wb_parked(&car))
+            return -5;
+#endif
         int len = n - k * per < per ? n - k * per : per;
         u32 t;
         for (i = 0; i < 10; i++)
@@ -563,6 +572,18 @@ static int hud_bitmap_segments(int n, u32 wait_ms, u32 *bytes)
         seg[8] = (u8)total;
         for (i = 0; i < len; i++)
             seg[10 + i] = g_bmp_pay[10 + k * per + i];
+#ifdef F_SERIES_6WB_TRIAL
+        {
+            struct recent *sent = &g_recent[g_recent_n & 31u];
+            sent->fkt = 0xC05;
+            sent->n = (u32)(10 + len);
+            sent->h = sl_hash(seg, sent->n);
+            sent->t_us = now_us() | 1u;
+            SL_BARRIER();
+            g_recent_n++;
+            trial_6wb_last_segment = seg[7];
+        }
+#endif
         g_call_done = 0;
         g_call_fkt = 0xC05;
         SL_BARRIER();
@@ -587,6 +608,10 @@ static int hud_bitmap_segments(int n, u32 wait_ms, u32 *bytes)
                      (u16)(seg[0] << 8 | seg[1]), seg[6], k + 1, total, op);
             if (op == HUD_OP_ERRORACK || op == HUD_OP_ERROR)
                 return op;
+#ifdef F_SERIES_6WB_TRIAL
+            if (op != HUD_OP_RESULTACK)
+                return op;
+#endif
         }
         if (g_bmp_gap)
             usleep(g_bmp_gap * 1000u);
@@ -706,6 +731,10 @@ static void on_msg(const struct dsi_msg *m)
         return;
     }
     if (m->fb == 0x82 && m->fkt == 0xC04 && g_scan_on && m->tgt == g_self && m->op >= HUD_OP_ERRORACK) { /* ImageGetSize answers: the scan */
+#ifdef F_SERIES_6WB_TRIAL
+        if (m->src != g_hud)
+            return;
+#endif
         u32 k = g_scan_n;
         if (k < SCAN_MAX) {
             u32 i;
@@ -737,6 +766,12 @@ static void on_msg(const struct dsi_msg *m)
             g_errors++;
         }
         if (g_call_wait && !g_call_done && m->fkt == g_call_fkt) {
+#ifdef F_SERIES_6WB_TRIAL
+            if (m->fkt == 0xC05 && m->op == HUD_OP_RESULTACK &&
+                (m->len != 4 || m->p[0] != 0 || m->p[1] != 0x13 ||
+                 m->p[2] != 0 || m->p[3] != trial_6wb_last_segment))
+                return;
+#endif
             if (m->fkt == 0xC05 && m->op != HUD_OP_RESULTACK) {
                 u32 i;
                 g_bitmap_reply_len = m->len;
@@ -6667,10 +6702,25 @@ static int run_strings(void)
 
 /* ---- entry --------------------------------------------------------------------------------------------------------- */
 
+#ifdef F_SERIES_6WB_TRIAL
+#include "f_series_6wb_trial.inc"
+#endif
+
 __attribute__((constructor)) static void hudplus_main(void)
 {
     const char *mode = env_str("SL_MODE", "stages");
     int tid, rc, detach = (int)env_num("SL_DETACH", 0, 0, 1) || streq(mode, "service");
+#ifdef F_SERIES_6WB_TRIAL
+    if (!streq(mode, "6wb-layout-trial"))
+        _exit(2);
+    dsi_set_listen_all(1);
+    dsi_set_hook(on_msg);
+    signal(QNX_SIGHUP, on_signal);
+    signal(QNX_SIGTERM, on_signal);
+    signal(QNX_SIGINT, on_signal);
+    signal(QNX_SIGPIPE, on_signal);
+    _exit(run_6wb_layout_trial());
+#endif
 #ifdef F15_FACTORY_WORKER
     if (!streq(mode, "f15factory")) {
         out("F15 factory worker: refusing to start without SL_MODE=f15factory\n");
