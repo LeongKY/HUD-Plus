@@ -1,0 +1,128 @@
+"""Send HUD Plus test artwork to the loopback MOST port of HMIEmu bmw-6wb."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import struct
+import subprocess
+import time
+
+from hmiemu.ports import hudterm
+from hmiemu.ports.endpoints import pack_most, unpack_most
+
+
+def replay(args):
+    family = args.work / "bmw-6wb"
+    ports = json.loads((family / "run/ports.json").read_text())
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    screenshot = family / "out/hud.png"
+    settings = output / "settings"
+    settings.mkdir(exist_ok=True)
+    snapshot = output / "cds.bin"
+    bitmap = output / "frame.rgba"
+    args.host = args.host.resolve()
+    dest = ("127.0.0.1", ports["most"]["port"])
+    source = 0x100
+    slot = "0x13"
+    frame = "0x10"
+    results = []
+    counter = 0
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as bus:
+        bus.connect(dest)
+        bus.settimeout(0.05)
+
+        def send(block, instance, function, operation, payload):
+            bus.send(pack_most(source, block, instance, function, operation, payload))
+
+        def pump(seconds):
+            stop = time.monotonic() + seconds
+            while time.monotonic() < stop:
+                try:
+                    message = unpack_most(bus.recv(4096))
+                except socket.timeout:
+                    continue
+                if not message:
+                    continue
+                _, block, instance, function, operation, payload = message
+                if (block, function, operation) == (2, 0xA01, 1) and payload[:2] == b"\x52\x00":
+                    send(2, 0, 0xA01, 0xC, b"\x01\x00\x52\x00")
+                if (block, function, operation) == (0x52, 0xCFF, 2):
+                    send(0x52, instance, 0xCFF, 0xC, b"\x00")
+                if block == 0x82 or function in (0xA01, 0xCFF):
+                    print(f"MOST response {block:02x}/{instance:02x} {function:03x}/{operation:x} "
+                          f"{payload.hex()}", flush=True)
+
+        def calls(steps):
+            for function, payload in hudterm.calls(steps):
+                send(0x82, 0, function, 6, payload)
+                pump(0.08)
+
+        def capture(label):
+            try:
+                shutil.copyfile(screenshot, output / (label + "-hud.png"))
+            except FileNotFoundError:
+                return False
+            return True
+
+        def sample(label, rpm, gear, mode, flags=(), day_night=1, guidance=0, flash_ms=0):
+            nonlocal counter
+            counter += 1
+            for flag in ("on", "minimal-style", "sport-only", "night-mode",
+                         "shift-indicator-off", "shift-rpm", "rev-max-rpm"):
+                (settings / flag).unlink(missing_ok=True)
+            for flag in flags:
+                name, _, value = flag.partition("=")
+                (settings / name).write_text(value + "\n")
+            snapshot.write_bytes(struct.pack("<IiiiiiiI", counter, os.getpid(), rpm, gear,
+                                             mode, guidance, day_night, counter))
+            state = subprocess.check_output(
+                [args.host, snapshot, settings, str(flash_ms), bitmap], text=True).strip()
+            print(f"{label}: {state}", flush=True)
+            data = bitmap.read_bytes()
+            visible = any(data[3::4])
+            shutil.copyfile(bitmap, output / (label + ".rgba"))
+            calls([f"clear:{slot}"])
+            if visible:
+                calls([f"bitmap:{slot}:0,0:250x116:file={bitmap}"])
+            pump(args.dwell)
+            saved = capture(label)
+            results.append(dict(case=label, guidance=guidance, visible_artwork=visible,
+                                screenshot_saved=saved, flags=list(flags), renderer=state))
+            (output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
+
+        capture("00-factory")
+        for _ in range(8):
+            send(2, 0, 0xA00, 0xC, b"\x01")
+            pump(1)
+        # The external 6WB HUD profile uses 82/02. Read its known frame size
+        # separately; the emulator's 82/00 junction-view handles belong to 82/00.
+        send(0x82, 2, 0xC04, 6, b"\x00\x17\x01")
+        pump(2)
+        calls(["setup", f"size:{slot}"])
+        pump(3)
+        calls([f"show:{frame},{slot}"])
+        try:
+            sample("01-park-comfort", 850, 3, 3, ("on",))
+            sample("02-park-sport", 3200, 3, 4, ("on",))
+            sample("03-gear-two-minimal", 1800, 6, 7, ("on", "minimal-style"))
+            sample("04-shift-point", 5000, 4, 4, ("on", "shift-rpm=5000", "rev-max-rpm=6000"))
+            sample("05-night", 2300, 3, 3, ("on", "night-mode"), day_night=2)
+            sample("06-sport-only", 2300, 3, 3, ("on", "sport-only"))
+            sample("07-disable", 2300, 3, 3)
+        finally:
+            calls([f"clear:{slot}", f"hide:{slot},{frame}"])
+            pump(2)
+            capture("08-after-cleanup")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", required=True, type=Path, help="path to f15_6wb_hud_host")
+    parser.add_argument("--work", required=True, type=Path, help="HMIEmu work directory")
+    parser.add_argument("--output", required=True, type=Path, help="test artifacts directory")
+    parser.add_argument("--dwell", type=float, default=5.0, help="seconds to wait before each screenshot")
+    replay(parser.parse_args())
