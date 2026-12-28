@@ -107,6 +107,7 @@ if ($LASTEXITCODE) { throw 'G30 trial link failed.' }
 Get-FileHash -LiteralPath $output
 if (!$HostCompilerBin) {
     & "$PSScriptRoot/Build-F15HudPlus.ps1" -SdkRoot $SdkRoot -G30DataPlugin
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $imageDb = Join-Path $build 'HUDPlusG30_ALL_Images.zip'
     $archive = [IO.Compression.ZipFile]::Open($imageDb, [IO.Compression.ZipArchiveMode]::Update)

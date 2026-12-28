@@ -2,7 +2,7 @@
 
 **Rev band and Minimal styles for the factory BMW windshield HUD on NBT Evo ID6.**
 
-**[Download HUD Plus v1.1.0 for Windows](https://github.com/LeongKY/HUD-Plus/releases/download/v1.1.0/HUD-Plus-v1.1.0-Windows.zip)** · Includes the F15, F30, and G30 profiles and the Windows installer.
+**[Download HUD Plus v1.1.1 for Windows](https://github.com/LeongKY/HUD-Plus/releases/download/v1.1.1/HUD-Plus-v1.1.1-Windows.zip)** · Includes the F15, F30, and G30 profiles and the Windows installer.
 
 | Rev band | Minimal |
 | --- | --- |

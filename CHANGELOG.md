@@ -1,5 +1,10 @@
 # HUD Plus changelog
 
+## 1.1.1
+
+- Corrected the G-series drive-mode labels for Sport, Sport Plus, Sport Individual, Comfort, Eco Pro, and Eco Pro Individual in Rev band and Minimal.
+- Included Sport Individual in the G-series Sport-only filter.
+
 ## 1.1.0
 
 - Added **G30** to the Windows HUD profile selector, with install, update, uninstall, and log collection over ENET. Existing Automatic detection continues to serve F15 and F30.
