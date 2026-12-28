@@ -30,6 +30,7 @@ def replay(args):
     frame = "0x10"
     results = []
     counter = 0
+    bitmap_acks = set()
 
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as bus:
         bus.connect(dest)
@@ -52,14 +53,21 @@ def replay(args):
                     send(2, 0, 0xA01, 0xC, b"\x01\x00\x52\x00")
                 if (block, function, operation) == (0x52, 0xCFF, 2):
                     send(0x52, instance, 0xCFF, 0xC, b"\x00")
+                if ((block, instance, function, operation) == (0x82, 0, 0xC05, 0xD)
+                        and len(payload) == 4 and payload[:3] == b"\x00\x13\x00"):
+                    bitmap_acks.add(payload[3])
                 if block == 0x82 or function in (0xA01, 0xCFF):
                     print(f"MOST response {block:02x}/{instance:02x} {function:03x}/{operation:x} "
                           f"{payload.hex()}", flush=True)
 
         def calls(steps):
+            segments = 0
             for function, payload in hudterm.calls(steps):
                 send(0x82, 0, function, 6, payload)
+                if function == 0xC05:
+                    segments += 1
                 pump(0.08)
+            return segments
 
         def capture(label):
             try:
@@ -86,11 +94,14 @@ def replay(args):
             visible = any(data[3::4])
             shutil.copyfile(bitmap, output / (label + ".rgba"))
             calls([f"clear:{slot}"])
+            bitmap_acks.clear()
+            segments = 0
             if visible:
-                calls([f"bitmap:{slot}:0,0:250x116:file={bitmap}"])
+                segments = calls([f"bitmap:{slot}:0,0:250x116:file={bitmap}"])
             pump(args.dwell)
             saved = capture(label)
-            results.append(dict(case=label, guidance=guidance, visible_artwork=visible,
+            results.append(dict(case=label, guidance=guidance, visible_artwork=visible, bitmap_segments=segments,
+                                bitmap_acknowledgements=sorted(bitmap_acks),
                                 screenshot_saved=saved, flags=list(flags), renderer=state))
             (output / "results.json").write_text(json.dumps(results, indent=2) + "\n")
 
@@ -109,14 +120,25 @@ def replay(args):
             sample("01-park-comfort", 850, 3, 3, ("on",))
             sample("02-park-sport", 3200, 3, 4, ("on",))
             sample("03-gear-two-minimal", 1800, 6, 7, ("on", "minimal-style"))
-            sample("04-shift-point", 5000, 4, 4, ("on", "shift-rpm=5000", "rev-max-rpm=6000"))
-            sample("05-night", 2300, 3, 3, ("on", "night-mode"), day_night=2)
-            sample("06-sport-only", 2300, 3, 3, ("on", "sport-only"))
-            sample("07-disable", 2300, 3, 3)
+            for index, maximum in enumerate(range(4000, 8001, 1000), 4):
+                sample(f"{index:02d}-range-{maximum}", 3700, 3, 4, ("on", f"rev-max-rpm={maximum}"))
+            sample("09-shift-off", 5000, 4, 4, ("on", "shift-rpm=5000", "shift-indicator-off"))
+            sample("10-shift-on", 5000, 4, 4, ("on", "shift-rpm=5000"))
+            sample("11-shift-flash", 5000, 4, 4, ("on", "shift-rpm=5000"), flash_ms=400)
+            sample("12-higher-shift-point", 5000, 4, 4, ("on", "shift-rpm=6000"))
+            sample("13-night-disabled", 2300, 3, 3, ("on",), day_night=2)
+            sample("14-night-enabled-day", 2300, 3, 3, ("on", "night-mode"))
+            sample("15-night-enabled-dark", 2300, 3, 3, ("on", "night-mode"), day_night=2)
+            sample("16-sport-only-comfort", 2300, 3, 3, ("on", "sport-only"))
+            sample("17-sport-only-eco", 2300, 3, 7, ("on", "sport-only"))
+            sample("18-sport-only-sport", 2300, 3, 4, ("on", "sport-only"))
+            sample("19-sport-only-sport-plus", 2300, 3, 5, ("on", "sport-only"))
+            sample("20-disable", 2300, 3, 3)
+            sample("21-re-enable", 2300, 3, 3, ("on",))
         finally:
             calls([f"clear:{slot}", f"hide:{slot},{frame}"])
             pump(2)
-            capture("08-after-cleanup")
+            capture("22-after-cleanup")
 
 
 if __name__ == "__main__":

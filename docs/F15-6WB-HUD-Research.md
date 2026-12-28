@@ -30,3 +30,11 @@ python tests/f15_6wb_hmiemu.py --host out/f15_6wb_hud_host \
 ```
 
 The test sends simulated RPM, gear, drive mode, and day/night values to the renderer. It starts no navigation route and sends no route steps. It records the renderer output, HUD screenshots, and any MOST status messages. A saved screenshot must be inspected to establish whether the artwork actually reached the display.
+
+## First bench result
+
+HMIEmu booted software units 16E5 through 16E9 from PSdZData 4.60.11 using its shared `KOMBI-FPK_BO` recipe. The factory speed stayed visible, and the 82/00 terminal acknowledged the 0x81 bitmap messages. The windshield displayed Rev band at 3,200 RPM in Park/Sport, then the three-color Minimal line and gear 2/Eco Pro. Clearing the junction-view slot before replacing its contents removed the preceding Rev band during the style switch.
+
+All 21 route-idle settings cases passed on the bench and the terminal acknowledged all 384 bitmap segments. The captures confirmed the five rev ranges, shift indicator on and off, both flash phases, night colors, Sport-only filtering, and disable/re-enable. The screenshots also showed the factory display after cleanup.
+
+The separate query to 82/02 did not produce an observed reply on this bench. The F15 vehicle profile still needs a target-specific MOST trace or a parked test on an F15 fitted with a 6WB and windshield HUD. The bench model does not establish that the physical F15 accepts the emulator's 82/00 handles.
