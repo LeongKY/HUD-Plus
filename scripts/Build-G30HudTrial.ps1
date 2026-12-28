@@ -88,7 +88,7 @@ if ($HostCompilerBin) {
 }
 $objects = foreach ($name in 'bitmap','hud','mhud','util') {
     $object = Join-Path $build "$name.o"
-    & $gcc @cpu -std=gnu99 -Os -ffunction-sections -fdata-sections -c (Join-Path $root "src/$name.c") -o $object
+    & $gcc @cpu -DHUDPLUS_G30_MODE_GLYPHS -std=gnu99 -Os -ffunction-sections -fdata-sections -c (Join-Path $root "src/$name.c") -o $object
     if ($LASTEXITCODE) { throw "Compilation failed for $name." }
     $object
 }

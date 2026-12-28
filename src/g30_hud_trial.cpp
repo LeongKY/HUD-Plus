@@ -252,11 +252,12 @@ int main(int argc, char** argv) {
     if (!live && !automatic && (rpm < 0 || rpm > 8000 || end == argv[2] || *end ||
         strlen(argv[3]) != 1 || !strchr("123456789PRND", argv[3][0]) ||
         (strcmp(mode, "COMFORT") && strcmp(mode, "SPORT") &&
-         strcmp(mode, "SPORT+") && strcmp(mode, "ECO PRO")))) {
+         strcmp(mode, "SPORT+") && strcmp(mode, "ECO PRO") &&
+         strcmp(mode, "SPORT IND") && strcmp(mode, "ECO IND")))) {
         fprintf(stderr, "Usage: hudplus-g30-trial --live-parked-no-route\n"
                         "   or: hudplus-g30-trial --parked-no-route RPM GEAR [MODE]\n"
                         "   or: hudplus-g30-trial --preview RPM GEAR OUTPUT.ppm [MODE]\n"
-                        "Modes: COMFORT, SPORT, SPORT+, ECO PRO. Default: SPORT.\n");
+                        "Modes: COMFORT, SPORT, SPORT+, SPORT IND, ECO PRO, ECO IND. Default: SPORT.\n");
         return 2;
     }
     if (preview) {

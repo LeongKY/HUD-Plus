@@ -27,6 +27,7 @@
 #include "hudplus_plugin_ids.h"
 #ifdef HUDPLUS_G30_CDS
 #include "g30_cds_snapshot.h"
+#include "g30_hud_modes.hpp"
 #endif
 
 extern "C" {
@@ -522,7 +523,7 @@ void *frameworkSym(const char *name) {
 
 void writeCar() {
 #ifdef HUDPLUS_G30_CDS
-  const int mode = *slp_drive_mode_label(g_car[1]) ? g_car[1] : g_car[0];
+  const int mode = hudplus::g30::snapshotMode(g_car[1], g_car[0]);
   static unsigned sequence;
   if (++sequence == 0) ++sequence;
   const G30CdsSnapshot snapshot = { sequence, getpid(), g_car[kRpmProperty], g_car[2], mode, g_car[4],

@@ -6,7 +6,7 @@ param(
     [string]$BinaryPath,
     [string]$LogDirectory,
     [string]$SshPath,
-    [ValidateSet('COMFORT', 'SPORT', 'SPORT+', 'ECO PRO')][string]$DriveMode = 'SPORT',
+    [ValidateSet('COMFORT', 'SPORT', 'SPORT+', 'SPORT IND', 'ECO PRO', 'ECO IND')][string]$DriveMode = 'SPORT',
     [ValidateSet('UploadRun', 'Install', 'RunInstalled', 'Uninstall')][string]$Action = 'UploadRun',
     [switch]$RecoverStaleLock
 )
@@ -175,7 +175,8 @@ TRIAL_INSTALL_LAYOUT
     done
     if [ -z "$connector" ]; then echo 'No free HUD Plus iDrive connector.' >&2; exit 4; fi
     sed "s/G30_CONNECTOR_ID/$connector/g" $stage/manifest-template > $stage/HUDPlusG30.manifest || exit 4
-    sed 's/text="HUD Plus"/text="HUD Plus G30"/g' $stage/menu-template > $stage/HUDPlusG30.xml || exit 4
+    sed -e 's/text="HUD Plus"/text="HUD Plus G30"/g' -e 's/Only in SPORT and SPORT+/Only in SPORT modes/' \
+        $stage/menu-template > $stage/HUDPlusG30.xml || exit 4
     rm -f $stage/manifest-template $stage/menu-template || exit 4
     chmod 755 $stage $stage/libHUDPlusG30.so || exit 4
     chmod 644 $stage/HUDPlusG30.manifest $stage/HUDPlusG30.xml $stage/HUDPlusG30_ALL_Images.zip || exit 4

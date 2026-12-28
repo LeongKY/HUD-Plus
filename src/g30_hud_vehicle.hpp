@@ -7,6 +7,7 @@
 
 #include "hudplus_plugin_ids.h"
 #include "g30_cds_snapshot.h"
+#include "g30_hud_modes.hpp"
 
 namespace hudplus {
 namespace g30 {
@@ -40,7 +41,7 @@ inline bool readSnapshot(const char* path, G30CdsSnapshot& snapshot) {
 inline bool decodeVehicle(const G30CdsSnapshot& snapshot, VehicleSample& sample) {
     if (snapshot.rpm < 0 || snapshot.rpm > 9999) return false;
     const char gear = gearLabel(snapshot.gear);
-    const char* mode = slp_drive_mode_label(snapshot.mode);
+    const char* mode = modeLabel(snapshot.mode);
     if (!gear || !*mode) return false;
     sample.rpm = snapshot.rpm;
     sample.gear = gear;

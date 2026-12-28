@@ -8,7 +8,7 @@ struct G30CdsSnapshot {
     int publisher;
     int rpm;
     int gear;
-    int mode;
+    int mode; // Normalized G30 snapshot code, see g30_hud_modes.hpp.
     int guidance;
     int dayNight;
     unsigned end;

@@ -17,7 +17,8 @@ struct G30HudSettings {
                        shiftRpm(SLP_RPM_DEFAULT), rpmMax(SLP_REV_MAX_DEFAULT) {}
 
     bool allowsMode(const char* mode) const {
-        return !sportOnly || strcmp(mode, "SPORT") == 0 || strcmp(mode, "SPORT+") == 0;
+        return !sportOnly || strcmp(mode, "SPORT") == 0 || strcmp(mode, "SPORT+") == 0 ||
+               strcmp(mode, "SPORT IND") == 0;
     }
 
     G30HudAppearance appearance(int rpm, int dayNight, unsigned shiftElapsedMs) const {
