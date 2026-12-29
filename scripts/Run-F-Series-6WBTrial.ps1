@@ -46,14 +46,16 @@ cat > "$R/worker.so"
 test "$(wc -c < "$R/worker.so")" -eq TRIAL_BYTES
 export LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib
 export DSI_IP_ADDRESS=160.48.199.254 DSI_APS_PARTITION_NAME=interaction
-SL_MODE=6wb-layout-trial HUDPLUS_6WB_MINIMAL=TRIAL_MINIMAL HUDPLUS_6WB_SECONDS=TRIAL_SECONDS +    LD_PRELOAD="$R/worker.so" /bin/cat </dev/null
+SL_MODE=6wb-layout-trial HUDPLUS_6WB_MINIMAL=TRIAL_MINIMAL HUDPLUS_6WB_SECONDS=TRIAL_SECONDS \
+    LD_PRELOAD="$R/worker.so" /bin/cat </dev/null
 '@
 $remote = $remote.Replace('TRIAL_BYTES', [string]$workerSize).
     Replace('TRIAL_MINIMAL', [string][int]($Layout -eq 'Minimal')).
     Replace('TRIAL_SECONDS', [string]$Seconds).Replace([string][char]13, '')
 $command = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; esac; exec "$@" /bin/ksh -c ' +
     ("'" + $remote.Replace("'", "'\''") + "'")
-$argsForSsh = @('-T', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=ask', "root@$HeadUnit",
+$argsForSsh = @('-T', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=ask',
+    '-o', 'HostKeyAlgorithms=+ssh-rsa', "root@$HeadUnit",
     ('"' + $command.Replace('"', '\"') + '"'))
 Write-Host "Park with the factory HUD on, disconnect the phone and cancel navigation. The trial runs for up to $Seconds seconds."
 $process = Start-Process -FilePath $ssh -ArgumentList $argsForSsh -NoNewWindow -Wait -PassThru `
@@ -63,5 +65,8 @@ Write-Host "Trial log: $stdout"
 if ($process.ExitCode -or !(Select-String -LiteralPath $stdout -Pattern '^6WB F30 layout:' -Quiet)) {
     if ((Get-Item -LiteralPath $stderr).Length) { Get-Content -LiteralPath $stderr }
     Write-Host "SSH log: $stderr"
+    if ($process.ExitCode -eq 255) {
+        throw 'SSH failed (exit 255). Check the SSH log before evaluating the HUD layout. Keep both logs.'
+    }
     throw "The layout trial did not confirm a bitmap (exit $($process.ExitCode)). Keep both logs."
 }

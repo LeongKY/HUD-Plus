@@ -27,7 +27,8 @@ LD_PRELOAD="$R/probe.so" /bin/cat </dev/null
 $remote = $remote.Replace('PROBE_BYTES', [string]$bytes).Replace([string][char]13, '')
 $command = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; esac; exec "$@" /bin/ksh -c ' +
     ("'" + $remote.Replace("'", "'\''") + "'")
-$argsForSsh = @('-T', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=ask', "root@$HeadUnit",
+$argsForSsh = @('-T', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=ask',
+    '-o', 'HostKeyAlgorithms=+ssh-rsa', "root@$HeadUnit",
     ('"' + $command.Replace('"', '\"') + '"'))
 Write-Host 'Keep the car parked. Turn the factory HUD on and cancel BMW and phone navigation.'
 Write-Host "Connecting to $HeadUnit for an ImageGetSize scan of the HUD terminals."
@@ -38,5 +39,8 @@ Write-Host "Probe log: $stdout"
 if ($process.ExitCode -or !(Select-String -LiteralPath $stdout -Pattern '^Probe complete\.' -Quiet)) {
     Write-Host "SSH and loader log: $stderr"
     if ((Get-Item -LiteralPath $stderr).Length) { Get-Content -LiteralPath $stderr }
+    if ($process.ExitCode -eq 255) {
+        throw 'SSH failed (exit 255). Check the SSH log before evaluating the probe results. Keep both logs.'
+    }
     throw "The probe did not return usable terminal dimensions (exit $($process.ExitCode)). Keep both logs."
 }
