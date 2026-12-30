@@ -8,11 +8,11 @@ $logs=Join-Path $PSScriptRoot 'logs'
 $run=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 $stdout=Join-Path $logs "$run-$Action.log"
 $stderr=Join-Path $logs "$run-ssh.log"
-$remote=(Get-Content (Join-Path $PSScriptRoot 'F34.ksh') -Raw).Replace('ACTION_TOKEN',$Action).Replace([string][char]13,'')
-$payload=Join-Path $PSScriptRoot 'F34.bin'
+$remote=(Get-Content (Join-Path $PSScriptRoot '6WB.ksh') -Raw).Replace('ACTION_TOKEN',$Action).Replace([string][char]13,'')
+$payload=Join-Path $PSScriptRoot '6WB.bin'
 $inputArgs=@{}
 if ($Action -eq 'Install') {
-    if ((Get-FileHash $payload).Hash -ne 'PLUGIN_HASH') {throw 'Damaged F34 payload.'}
+    if ((Get-FileHash $payload).Hash -ne 'PLUGIN_HASH') {throw 'Damaged 6WB payload.'}
     $inputArgs.RedirectStandardInput=$payload
 }
 $command = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; esac; exec "$@" /bin/ksh -c ' +
@@ -20,8 +20,8 @@ $command = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; 
 $argsForSsh = @('-T', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=ask',
     '-o', 'HostKeyAlgorithms=+ssh-rsa', '-o', 'MACs=+hmac-sha1', "root@$HeadUnit",
     ('"' + $command.Replace('"', '\"') + '"'))
-Write-Host "F34 $Action via $HeadUnit. Remain parked."
+Write-Host "6WB $Action via $HeadUnit. Remain parked."
 $p=Start-Process -FilePath $ssh -ArgumentList $argsForSsh -NoNewWindow -Wait -PassThru @inputArgs -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 Get-Content $stdout
 Write-Host "Logs saved in $logs"
-if ($p.ExitCode) { Get-Content $stderr; throw "F34 $Action failed with SSH exit $($p.ExitCode). See logs." }
+if ($p.ExitCode) { Get-Content $stderr; throw "6WB $Action failed with SSH exit $($p.ExitCode). See logs." }

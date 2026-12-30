@@ -5,7 +5,7 @@
      no gearbox mode to iDrive (driving.gear 5 and driving.shiftIndicator 0 in D, S and M1; nothing on MOST), 2026-11-19. Shift points up to 6,500: above it the car holds
      revs and cuts power before orange can be acted on (test car, 2026-11-19). -->
 <pluginApps>
-  <pluginApp applicationType="VehicleInformation" applicationWeight="212" text="HUD Plus F34">
+  <pluginApp applicationType="VehicleInformation" applicationWeight="212" text="HUD Plus 6WB">
     <entryButton id="1" action="10">
       <properties><property id="23" value="2" /></properties>
     </entryButton>
@@ -82,7 +82,7 @@
       <raBoolModel id="99" />
     </models>
     <hmiStates>
-      <hmiState id="100" text="HUD Plus F34">
+      <hmiState id="100" text="HUD Plus 6WB">
         <components>
           <checkbox id="151" action="21" model="51" text="PC trial only" />
           <checkbox id="159" action="27" model="57" text="Shift Indicator" />
@@ -92,7 +92,7 @@
           <checkbox id="153" action="23" model="53" text="Only in SPORT and SPORT+" />
           <checkbox id="160" action="28" model="58" text="Night mode" />
           <button id="157" action="24" text="About" />
-          <label id="158" text="F34 parked test 1">
+          <label id="158" text="6WB Auto trial 4">
             <properties><property id="2" value="false" /></properties>
           </label>
         </components>
@@ -204,4 +204,3 @@
     </hmiStates>
   </pluginApp>
 </pluginApps>
-

@@ -10,7 +10,7 @@ $lib = Join-Path $env:QNX_TARGET 'armle-v7/lib'
 $gcc = Join-Path $bin 'ntoarmv7-gcc.exe'
 $ld = Join-Path $bin 'ntoarmv7-ld.exe'
 $work = Join-Path $repo 'out/f15-6wb-probe-build'
-$package = Join-Path $repo 'out/HUD-Plus-F34-6WB-Diagnostic'
+$package = Join-Path $repo 'out/HUD-Plus-6WB-Auto-Diagnostic'
 [void](New-Item -ItemType Directory -Force -Path $work, $package)
 
 $cpu = @('-march=armv7-a', '-mfloat-abi=soft')
@@ -32,6 +32,6 @@ if ($LASTEXITCODE) { throw 'QNX probe link failed.' }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Run-F15-6WBProbe.ps1'), (Join-Path $PSScriptRoot 'Run-F15-6WBProbe.cmd') -Destination $package
 Copy-Item -LiteralPath (Join-Path $repo 'docs/F15-6WB-Diagnostic.md') -Destination (Join-Path $package 'README.md')
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE'), (Join-Path $repo 'NOTICE'), (Join-Path $repo 'LICENSES') -Recurse -Force -Destination $package
-$zip = Join-Path $repo 'out/HUD-Plus-F34-6WB-Diagnostic.zip'
+$zip = Join-Path $repo 'out/HUD-Plus-6WB-Auto-Diagnostic.zip'
 Compress-Archive -LiteralPath $package -DestinationPath $zip -Force
 Get-FileHash -LiteralPath $zip

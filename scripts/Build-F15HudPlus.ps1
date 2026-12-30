@@ -66,7 +66,7 @@ if (!$G30DataPlugin) {
     }
 }
 
-$pluginName = if ($G30DataPlugin) { 'libHUDPlusG30.so' } else { 'libHUDPlusF34.so' }
+$pluginName = if ($G30DataPlugin) { 'libHUDPlusG30.so' } else { 'libHUDPlus6WB.so' }
 $plugin = Join-Path $build $pluginName
 $pluginObject = Join-Path $scratch 'hudplus_plugin.o'
 $cppFlags = $flags | Where-Object { $_ -ne '-std=gnu99' }

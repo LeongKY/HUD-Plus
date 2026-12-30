@@ -17,8 +17,8 @@ $stderr = Join-Path $logs "$run-ssh.log"
 $remote = @'
 set -eu
 umask 077
-P=/var/opt/hmi/data/ID5/Plugins/HUDPlusF34
-test -r "$P/HUDPlusF34.manifest" || { echo 'Install the F34 plugin and reboot iDrive first.'; exit 2; }
+P=/var/opt/hmi/data/ID5/Plugins/HUDPlus6WB
+test -r "$P/HUDPlus6WB.manifest" || { echo 'Install the 6WB plugin and reboot iDrive first.'; exit 2; }
 test ! -e "$P/on" || { echo 'Turn HUD+ Enable off in iDrive before running the trial.'; exit 2; }
 if [ -r /dev/shmem/hudplus.pid ]; then
     pid=$(cat /dev/shmem/hudplus.pid)
@@ -45,10 +45,12 @@ mkdir "$R"
 created=1
 cat > "$R/worker.so"
 test "$(wc -c < "$R/worker.so")" -eq TRIAL_BYTES
+socket=
+if [ -r /fs/sda0/lib/libsocket.so.3 ]; then socket=:/fs/sda0/lib/libsocket.so.3; fi
 export LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib:/fs/sda0/lib
 export DSI_IP_ADDRESS=160.48.199.254 DSI_APS_PARTITION_NAME=interaction
 SL_MODE=6wb-layout-trial HUDPLUS_6WB_MINIMAL=TRIAL_MINIMAL HUDPLUS_6WB_SECONDS=TRIAL_SECONDS \
-    LD_PRELOAD="$R/worker.so:/fs/sda0/lib/libsocket.so.3" /bin/cat </dev/null
+    LD_PRELOAD="$R/worker.so$socket" /bin/cat </dev/null
 '@
 $remote = $remote.Replace('TRIAL_BYTES', [string]$workerSize).
     Replace('TRIAL_MINIMAL', [string][int]($Layout -eq 'Minimal')).
@@ -63,7 +65,7 @@ $process = Start-Process -FilePath $ssh -ArgumentList $argsForSsh -NoNewWindow -
     -RedirectStandardInput $worker -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 if ((Get-Item -LiteralPath $stdout).Length) { Get-Content -LiteralPath $stdout }
 Write-Host "Trial log: $stdout"
-if ($process.ExitCode -or !(Select-String -LiteralPath $stdout -Pattern '^6WB F34 layout:' -Quiet)) {
+if ($process.ExitCode -or !(Select-String -LiteralPath $stdout -Pattern '^6WB auto layout:' -Quiet)) {
     if ((Get-Item -LiteralPath $stderr).Length) { Get-Content -LiteralPath $stderr }
     Write-Host "SSH log: $stderr"
     if ($process.ExitCode -eq 255) {
@@ -71,4 +73,3 @@ if ($process.ExitCode -or !(Select-String -LiteralPath $stdout -Pattern '^6WB F3
     }
     throw "The layout trial did not confirm a bitmap (exit $($process.ExitCode)). Keep both logs."
 }
-

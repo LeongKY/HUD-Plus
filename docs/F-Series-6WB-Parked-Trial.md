@@ -1,9 +1,15 @@
-# F34 6WB parked test v1.1.0-f34.1
+HUD Plus F-series 6WB automatic parked test | v1.1.0-6wb.4
+NBT Evo ID6, factory 6WB and windshield HUD. Experimental. No F30 installation needed.
 
-Experimental, unverified on a car. For NBT Evo ID6 with factory Bosch 6WB and windshield HUD. Stay parked in P throughout, with factory HUD on, navigation cancelled and phone projection disconnected.
+Stay in Park, stationary, with the factory HUD on. Cancel guidance and disconnect phone projection. Extract the whole ZIP to a writable folder. Connect Windows OpenSSH over ENET. Verify the host fingerprint. Default 169.254.199.99 forwards to hu-omap via hu-jacinto. For another address run HUD-Plus-6WB.cmd -HeadUnit ADDRESS.
 
-1. Extract everything. In HUD-Plus-F34-6WB-Diagnostic run Run-F15-6WBProbe.cmd (shared launcher name) over ENET. No plugin required. Verify the SSH fingerprint. Default address is 169.254.199.99.
-2. Confirm device 0101 on 82/02 with handle 10 at 252 x 116 and 13, 14 and 17 at 250 x 116. Stop if different. Terminal 82/00 is queried only by the diagnostic.
-3. Without the HUD Plus v1.1.0 F-series iDrive car-data plugin, stop here and send the logs. This package does not install a plugin. Keep HUD+ Enable off. Do not run the regular F30 worker.
-4. With the plugin supplying Park, zero speed and idle guidance, run Run-F-Series-6WBTrial.cmd. The temporary worker checks the dimensions again before drawing the F30 layout on 82/02 for up to 25 seconds by default. No fallback to 82/00. Keep ENET connected. If the image remains, reboot iDrive while parked.
-5. Check factory speed visibility, alignment and cleanup. Save a windshield photo and both logs from each launcher. Remove identifying information before sharing. A bitmap acknowledgement alone cannot confirm visibility.
+Open HUD-Plus-6WB.cmd for each step.
+D   Read-only scan. Exactly one of 82/00 and 82/02 must report handle 10 at 252 x 116 and 13, 14, 17 at 250 x 116. Otherwise stop and save logs.
+I   Install the 6WB vehicle-data plugin. Existing HUD Plus (including F34) or ShiftLight installations block setup. Restart iDrive manually after success and wait for it to finish loading.
+S   Check for the installed plugin and a vehicle snapshot. Stop if disabled or missing data. Leave the iDrive controls alone. The PC controls the test.
+R   Run the temporary rev band trial for up to 25 seconds. T runs Minimal. Keep ENET connected and remain parked. Check speed visibility, alignment and cleanup. If the image remains, restart iDrive while parked.
+S   Save status and logs before removal.
+U   Remove the marked HUDPlus6WB plugin and its settings. Restart iDrive manually. To reinstall, uninstall and restart first.
+
+The plugin persists until removed. No worker auto-starts. At every R or T startup the worker scans both registered terminals and draws only on the unique match. If both or neither match it stops. Read the selection in logs. The scan reads both terminals. Both preload libsocket.so.3 when available. Legacy SSH host key and MAC support is scoped to these connections.
+Save windshield photos, logs and Diagnostic/logs. Review for private information before sharing. Licenses and notices are in Diagnostic.

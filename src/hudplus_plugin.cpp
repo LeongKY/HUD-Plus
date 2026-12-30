@@ -990,6 +990,6 @@ __attribute__((used, visibility("default"))) struct pai pluginAppInfo = {
 #ifdef HUDPLUS_G30_CDS
   1, "HUD Plus G30", "hudplus-g30", 1, (void *)HUDPlus_create, (void *)HUDPlus_destroy
 #else
-  1, "HUD Plus F34", "hudplus-f34", 1, (void *)HUDPlus_create, (void *)HUDPlus_destroy
+  1, "HUD Plus 6WB", "hudplus-6wb", 1, (void *)HUDPlus_create, (void *)HUDPlus_destroy
 #endif
 };

@@ -62,7 +62,8 @@
 
 #define ROUTE_FILE "/dev/shmem/carplaymenu-routeguidance"
 #define ROUTE_FILE_LEGACY "/var/iap/pps/routeguidance"
-#define HUD_KEY 0x8202
+static volatile unsigned char hud_instance = 2;
+#define HUD_KEY (0x8200u | hud_instance)
 
 static volatile int g_stop, g_stop_sig;
 static volatile u32 g_alive_us;
@@ -530,7 +531,7 @@ static int hud_bitmap(u16 h, const struct bmp *b, u32 wait_ms, u32 *bytes)
     SL_BARRIER();
     g_call_wait = 1;
     t = now_us();
-    if (dsi_send_tx(g_hud, 0x82, 0x02, 0xC05, HUD_OP_CALL, g_bmp_pay, (u32)n, g_bmp_tx) != 0) {
+    if (dsi_send_tx(g_hud, 0x82, hud_instance, 0xC05, HUD_OP_CALL, g_bmp_pay, (u32)n, g_bmp_tx) != 0) {
         g_call_wait = 0;
         return -3;
     }
@@ -589,7 +590,7 @@ static int hud_bitmap_segments(int n, u32 wait_ms, u32 *bytes)
         SL_BARRIER();
         g_call_wait = 1;
         t = now_us();
-        if (dsi_send_tx(g_hud, 0x82, 0x02, 0xC05, HUD_OP_CALL, seg, (u32)(10 + len), g_bmp_tx) != 0) {
+        if (dsi_send_tx(g_hud, 0x82, hud_instance, 0xC05, HUD_OP_CALL, seg, (u32)(10 + len), g_bmp_tx) != 0) {
             g_call_wait = 0;
             return -3;
         }
@@ -732,7 +733,7 @@ static void on_msg(const struct dsi_msg *m)
     }
     if (m->fb == 0x82 && m->fkt == 0xC04 && g_scan_on && m->tgt == g_self && m->op >= HUD_OP_ERRORACK) { /* ImageGetSize answers: the scan */
 #ifdef F_SERIES_6WB_TRIAL
-        if (m->src != g_hud)
+        if (m->src != g_hud || m->inst != hud_instance)
             return;
 #endif
         u32 k = g_scan_n;
@@ -747,7 +748,7 @@ static void on_msg(const struct dsi_msg *m)
             g_scan_n = k + 1;
         }
     }
-    if (m->fb != 0x82 || m->inst != 0x02)
+    if (m->fb != 0x82 || m->inst != hud_instance)
         return;
     if (g_hud && m->src == g_hud && m->tgt == g_self && m->op >= HUD_OP_ERRORACK) { /* an answer to us */
         if (m->op != HUD_OP_RESULTACK && m->op != HUD_OP_ERRORACK && m->op != HUD_OP_ERROR)
@@ -829,7 +830,7 @@ static int hud_send(const struct hud_call *c, u32 wait_ms, u32 *sent_us, u32 *la
     SL_BARRIER();
     g_call_wait = 1;
     t = now_us();
-    if (dsi_send(g_hud, 0x82, 0x02, c->fkt, HUD_OP_CALL, c->p, c->n) != 0) {
+    if (dsi_send(g_hud, 0x82, hud_instance, c->fkt, HUD_OP_CALL, c->p, c->n) != 0) {
         g_call_wait = 0;
         return -3;
     }
@@ -950,7 +951,9 @@ static int start_client(int need_hud)
     }
     g_veh = dsi_host_of(VEH_KEY);
     tstamp(a, now_us());
-    if (g_hud)
+    if (!need_hud)
+        OUTF("hudplus: %s ms: MOST client device 0x%04x, scanning HUD terminals\n", a, g_self);
+    else if (g_hud)
         OUTF("hudplus: %s ms: MOST client device 0x%04x, HUDTerminal 82/02 at device 0x%04x\n", a, g_self, g_hud);
     else
         OUTF("hudplus: %s ms: MOST client device 0x%04x, no HUDTerminal 82/02 in the registry\n", a, g_self);
@@ -2265,7 +2268,7 @@ static int hud_measure(u16 h, u32 *w, u32 *ht)
     g_scan_on = 1;
     p[0] = (u8)(h >> 8);
     p[1] = (u8)h;
-    if (dsi_send(g_hud, 0x82, 0x02, 0xC04, HUD_OP_CALL, p, 2) != 0) {
+    if (dsi_send(g_hud, 0x82, hud_instance, 0xC04, HUD_OP_CALL, p, 2) != 0) {
         g_scan_on = 0;
         return 0;
     }
@@ -2273,7 +2276,7 @@ static int hud_measure(u16 h, u32 *w, u32 *ht)
     while (now_us() - t < 1500000u) {
         for (i = 0; i < g_scan_n && i < SCAN_MAX; i++) {
             const struct scan_ans *a = &g_scan[i];
-            if (a->op == HUD_OP_RESULTACK && a->len >= 6 && a->inst == 2 && (u16)(a->p[0] << 8 | a->p[1]) == h) {
+            if (a->op == HUD_OP_RESULTACK && a->len >= 6 && a->inst == hud_instance && (u16)(a->p[0] << 8 | a->p[1]) == h) {
                 *w = (u32)(a->p[2] << 8 | a->p[3]);
                 *ht = (u32)(a->p[4] << 8 | a->p[5]);
                 g_scan_on = 0;
@@ -3049,7 +3052,7 @@ static int sp_session2(struct svc_cfg *cfg, int dev, u8 white, u32 c_day, u32 c_
                 SL_BARRIER();
                 g_scan_on = 1;
                 t_meas = now;
-                if (dsi_send(g_hud, 0x82, 0x02, 0xC04, HUD_OP_CALL, q, 2) != 0)
+                if (dsi_send(g_hud, 0x82, hud_instance, 0xC04, HUD_OP_CALL, q, 2) != 0)
                     g_scan_on = 0;
             } else if (g_scan_on) {
                 u32 i;
@@ -3062,7 +3065,7 @@ static int sp_session2(struct svc_cfg *cfg, int dev, u8 white, u32 c_day, u32 c_
                         svc_event("the cluster refused ImageGetSize: its HUD surfaces are gone, setting up again");
                         return SV_FAIL;
                     }
-                    if (a->op == HUD_OP_RESULTACK && a->len >= 6 && a->inst == 2 && (u16)(a->p[0] << 8 | a->p[1]) == HUD_BUF_A) {
+                    if (a->op == HUD_OP_RESULTACK && a->len >= 6 && a->inst == hud_instance && (u16)(a->p[0] << 8 | a->p[1]) == HUD_BUF_A) {
                         u32 mw = (u32)(a->p[2] << 8 | a->p[3]), mh = (u32)(a->p[4] << 8 | a->p[5]);
                         int k = mw >= 150 && mw <= 400 && mh >= 90 && mh <= 300;
                         g_scan_on = 0;
@@ -5073,11 +5076,11 @@ static int run_sport(int factory_bitmap)
             for (i = 0; i < 18; i++)
                 q[i] = 0;
             q[0] = 0, q[1] = (u8)hs[k], q[2] = 1;
-            dsi_send(g_hud, 0x82, 0x02, 0x204, HUD_OP_CALL, q, 3); /* visible */
+            dsi_send(g_hud, 0x82, hud_instance, 0x204, HUD_OP_CALL, q, 3); /* visible */
             usleep(200000);
             q[2] = 0;
             q[8] = 0, q[9] = 0, q[10] = 0x1F, q[11] = 0x40; /* max 8000 */
-            dsi_send(g_hud, 0x82, 0x02, 0x229, HUD_OP_CALL, q, 18);
+            dsi_send(g_hud, 0x82, hud_instance, 0x229, HUD_OP_CALL, q, 18);
             usleep(200000);
             OUTF("BAR %u: shown, max 8000 sent\n", hs[k]);
             t0 = now_us();
@@ -5088,7 +5091,7 @@ static int run_sport(int factory_bitmap)
                 g_call_fkt = 0x227;
                 SL_BARRIER();
                 g_call_wait = 1;
-                if (dsi_send(g_hud, 0x82, 0x02, 0x227, HUD_OP_CALL, q, 7) == 0)
+                if (dsi_send(g_hud, 0x82, hud_instance, 0x227, HUD_OP_CALL, q, 7) == 0)
                     sent++;
                 while (!g_call_done && now_us() - t < 200000u)
                     usleep(2000);
@@ -5103,7 +5106,7 @@ static int run_sport(int factory_bitmap)
             }
             OUTF("BAR %u: %u values sent, %u answered OK, in %u ms\n", hs[k], sent, ok, (now_us() - t0) / 1000u);
             q[0] = 0, q[1] = (u8)hs[k], q[2] = 0;
-            dsi_send(g_hud, 0x82, 0x02, 0x204, HUD_OP_CALL, q, 3);
+            dsi_send(g_hud, 0x82, hud_instance, 0x204, HUD_OP_CALL, q, 3);
             usleep(1500000);
         }
         dsi_stop();

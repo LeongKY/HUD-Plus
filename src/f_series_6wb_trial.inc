@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Included only in the temporary F-series 6WB worker. */
+#include "auto6wb.h"
 enum { TRIAL_6WB_FRAME = 0x10, TRIAL_6WB_SLOT = 0x13 };
 
 static int trial_6wb_parked(struct sl_car *car)
@@ -14,7 +15,7 @@ static int trial_6wb_parked(struct sl_car *car)
     return car->v[2] == 3 && car->v[4] == 0 && car->v[6] == 0;
 }
 
-static int trial_6wb_size(u8 handle, unsigned width, unsigned height)
+static int trial_6wb_size(u8 handle, unsigned *size)
 {
     const u8 payload[3] = { 0, handle, 1 };
     unsigned length;
@@ -24,29 +25,31 @@ static int trial_6wb_size(u8 handle, unsigned width, unsigned height)
         g_scan_n = 0;
         SL_BARRIER();
         g_scan_on = 1;
-        if (dsi_send_tx(g_hud, 0x82, 2, 0xC04, HUD_OP_CALL, payload, length, 0))
+        if (dsi_send_tx(g_hud, 0x82, hud_instance, 0xC04, HUD_OP_CALL, payload, length, 0))
             continue;
         sent = now_us();
         while (now_us() - sent < 550000u && !g_stop) {
             for (i = 0; i < g_scan_n && i < SCAN_MAX; ++i) {
                 const struct scan_ans *answer = &g_scan[i];
-                if (answer->inst == 2 && answer->op == HUD_OP_RESULTACK &&
+                if (answer->inst == hud_instance && answer->op == HUD_OP_RESULTACK &&
                     (answer->len == 6 || answer->len == 7) &&
                     answer->p[0] == 0 && answer->p[1] == handle) {
                     unsigned offset = answer->len - 4;
                     unsigned w = answer->p[offset] * 256u + answer->p[offset + 1];
                     unsigned h = answer->p[offset + 2] * 256u + answer->p[offset + 3];
                     g_scan_on = 0;
-                    OUTF("6WB size 82/02 handle 0x%02x: %u x %u (%u-byte reply)\n",
-                         (unsigned)handle, w, h, (unsigned)answer->len);
-                    return w == width && h == height;
+                    OUTF("6WB size 82/%02x handle 0x%02x: %u x %u (%u-byte reply)\n",
+                         (unsigned)hud_instance, (unsigned)handle, w, h, (unsigned)answer->len);
+                    size[0] = w;
+                    size[1] = h;
+                    return 1;
                 }
             }
             usleep(20000);
         }
     }
     g_scan_on = 0;
-    OUTF("6WB size 82/02 handle 0x%02x: no usable reply\n", (unsigned)handle);
+    OUTF("6WB size 82/%02x handle 0x%02x: no usable reply\n", (unsigned)hud_instance, (unsigned)handle);
     return 0;
 }
 
@@ -58,7 +61,7 @@ static int trial_6wb_surface(u8 handle, int visibility)
     else
         hud_vis(&call, handle, visibility);
     note_sent(&call);
-    if (!dsi_up() || dsi_send_tx(g_hud, 0x82, 2, call.fkt, HUD_OP_CALL, call.p, call.n, 0))
+    if (!dsi_up() || dsi_host_of(HUD_KEY) != g_hud || dsi_send_tx(g_hud, 0x82, hud_instance, call.fkt, HUD_OP_CALL, call.p, call.n, 0))
         return 0;
     usleep(65000);
     return 1;
@@ -75,19 +78,40 @@ static int run_6wb_layout_trial(void)
         out("6WB trial needs HUD Plus car data showing Park, 0 km/h and idle BMW guidance. Disconnect the phone.\n");
         return 3;
     }
-    if (start_client(1)) return 3;
-    if (!hud_is_free("6WB parked layout trial"))
-        goto finish;
-    if (!g_hud || dsi_host_of(HUD_KEY) != g_hud) {
-        out("F34 HUD terminal 82/02 unavailable. No artwork sent.\n");
-        goto finish;
-    }
-    if (!trial_6wb_size(TRIAL_6WB_FRAME, 252, 116) ||
-        !trial_6wb_size(TRIAL_6WB_SLOT, 250, 116) ||
-        !trial_6wb_size(0x14, 250, 116) ||
-        !trial_6wb_size(0x17, 250, 116)) {
-        out("Terminal 82/02 did not match the Bosch 6WB layout measured in HMIEmu. No artwork sent.\n");
-        goto finish;
+    if (start_client(0)) return 3;
+    {
+        unsigned sizes[2][4][2] = {{{0}}};
+        u16 hosts[2];
+        unsigned i, j;
+        int choice;
+        /* Allow both registry entries to arrive before querying either. */
+        start = now_us();
+        while (!g_stop && now_us() - start < 3000000u &&
+               (!dsi_host_of(0x8200) || !dsi_host_of(0x8202)))
+            usleep(20000);
+        g_veh = dsi_host_of(VEH_KEY);
+        for (i = 0; i < 2; ++i) {
+            hud_instance = (u8)(2 * i);
+            hosts[i] = g_hud = dsi_host_of(HUD_KEY);
+            OUTF("6WB registry 82/%02x device %04x\n", (unsigned)hud_instance, (unsigned)g_hud);
+            if (!g_hud) continue;
+            for (j = 0; j < 4; ++j) {
+                if (!trial_6wb_parked(&car)) goto finish;
+                trial_6wb_size(auto6wb_handles[j], sizes[i][j]);
+            }
+        }
+        choice = auto6wb_select(sizes);
+        if (choice < 0) {
+            out(choice == -2 ? "Both HUD layouts match. No artwork sent.\n" :
+                               "No matching HUD layout. No artwork sent.\n");
+            goto finish;
+        }
+        hud_instance = (u8)choice;
+        g_hud = hosts[choice / 2];
+        if (!hud_is_free("6WB parked layout trial") ||
+            hosts[0] != dsi_host_of(0x8200) || hosts[1] != dsi_host_of(0x8202) ||
+            !trial_6wb_parked(&car)) goto finish;
+        OUTF("6WB selected 82/%02x device %04x\n", (unsigned)hud_instance, (unsigned)g_hud);
     }
     g_bmp_hdr[0] = 0x81;
     g_bmp_hdr[3] = 0;
@@ -131,7 +155,7 @@ static int run_6wb_layout_trial(void)
             failed = 1;
             break;
         }
-        OUTF("6WB F34 layout: %d RPM, P, %s, %s, navigation idle\n", rpm, mode,
+        OUTF("6WB auto layout: %d RPM, P, %s, %s, navigation idle\n", rpm, mode,
              minimal ? "Minimal" : "Rev band");
         drew = 1;
         previous_frame = now_us();

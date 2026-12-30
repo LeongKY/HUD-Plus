@@ -1,20 +1,20 @@
 set -eu
 umask 077
 D=/var/opt/hmi/data/ID5
-P=$D/Plugins/HUDPlusF34
-C=/dev/shmem/hudplus-f34-car
+P=$D/Plugins/HUDPlus6WB
+C=/dev/shmem/hudplus-6wb-car
 L=$D/.hud-plus-install-lock
-W=$D/.f34-work.$$
+W=$D/.6wb-work.$$
 A=ACTION_TOKEN
 fail() { echo "$1" >&2; exit 2; }
 owned() {
-    test ! -L "$P" && test -f "$P/HUDPlusF34.manifest" && test -f "$P/f34-trial" &&
-        grep -Fx 'F34-6WB-1' "$P/f34-trial" >/dev/null || fail 'No recognized F34 parked plugin.'
+    test ! -L "$P" && test -f "$P/HUDPlus6WB.manifest" && test -f "$P/6wb-trial" &&
+        grep -Fx '6WB-6WB-1' "$P/6wb-trial" >/dev/null || fail 'No recognized 6WB parked plugin.'
 }
 if [ "$A" = Status ]; then
     owned
-    echo 'F34 plugin installed.'
-    cat "$P/HUDPlusF34.manifest"
+    echo '6WB plugin installed.'
+    cat "$P/HUDPlus6WB.manifest"
     if [ -f "$P/disabled" ]; then echo 'Plugin disabled by boot guard.'; fi
     if [ -s "$C" ]; then echo 'Last vehicle snapshot:'; cat "$C"; echo; else echo 'No vehicle data. Restart iDrive after install.'; fi
     if [ -f "$P/events.log" ]; then cat "$P/events.log"; fi
@@ -31,14 +31,14 @@ if [ "$A" = Uninstall ]; then
     owned
     mv "$P" "$W/removed"
     rm -f "$C"
-    echo 'F34 plugin removed. Restart iDrive now.'
+    echo '6WB plugin removed. Restart iDrive now.'
     exit 0
 fi
 test "$A" = Install || fail 'Unknown action.'
-for dir in HUDPlus HUDPlusF34 HUDPlusG30 ShiftLight; do
+for dir in HUDPlus HUDPlusF34 HUDPlus6WB HUDPlusG30 ShiftLight; do
     if [ -e "$D/Plugins/$dir" ] || [ -L "$D/Plugins/$dir" ]; then fail "Existing $dir. No changes."; fi
 done
-test -r /fs/sda0/lib/libsocket.so.3 || fail 'Missing F34 socket library.'
+
 used=' '
 for file in "$D"/Plugins/*/*.manifest "$D"/PluginsCoded/*/*.manifest /opt/hmi/ID5/data/ro/Plugins*/*/*.manifest; do
     [ -f "$file" ] || continue
@@ -57,14 +57,13 @@ mkdir "$S"
 cat > "$W/input"
 test "$(wc -c < "$W/input")" -eq TOTAL_BYTES
 EXTRACT_FILES
-sed "s/<id>F34_CONNECTOR_ID<\/id>/<id>$connector<\/id>/" "$S/template" > "$S/HUDPlusF34.manifest"
-grep -F "<id>$connector</id>" "$S/HUDPlusF34.manifest" >/dev/null
+sed "s/<id>6WB_CONNECTOR_ID<\/id>/<id>$connector<\/id>/" "$S/template" > "$S/HUDPlus6WB.manifest"
+grep -F "<id>$connector</id>" "$S/HUDPlus6WB.manifest" >/dev/null
 rm -f "$S/template"
-echo F34-6WB-1 > "$S/f34-trial"
+echo 6WB-6WB-1 > "$S/6wb-trial"
 chmod 644 "$S"/*
-chmod 755 "$S" "$S/libHUDPlusF34.so"
+chmod 755 "$S" "$S/libHUDPlus6WB.so"
 rm -f "$C"
 test ! -e "$P"
 mv "$S" "$P"
-echo "F34 plugin installed on connector $connector. Restart iDrive now."
-
+echo "6WB plugin installed on connector $connector. Restart iDrive now."

@@ -1,6 +1,6 @@
 @echo off
 setlocal
-echo HUD Plus F34 6WB - parked test only
+echo HUD Plus 6WB Auto - parked test only
 choice /c DISRTUQ /m "[D]iagnostic [I]nstall [S]tatus [R]ev band [T]ry minimal [U]ninstall [Q]uit"
 if errorlevel 7 exit /b
 if errorlevel 6 goto remove
@@ -28,7 +28,7 @@ goto run
 :status
 set "action=Status"
 :run
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0F34.ps1" -Action %action% %*
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp06WB.ps1" -Action %action% %*
 set "rc=%errorlevel%"
 pause
 exit /b %rc%

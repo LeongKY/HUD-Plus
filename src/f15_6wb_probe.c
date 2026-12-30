@@ -37,7 +37,7 @@ __attribute__((constructor)) static void run_probe(void)
     static const u8 handles[] = { 0x10, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1D, 0x1F, 0x20, 0x21 };
     char text[128];
     unsigned i, instance, length;
-    line("HUD Plus F34 6WB terminal probe\n");
+    line("HUD Plus 6WB Auto terminal probe\n");
     dsi_set_hook(on_reply);
     if (dsi_start("hudplus-6wb", 3000) != DSI_UP) {
         snprintf(text, sizeof text, "DSI start failed: %s\n", dsi_why());
