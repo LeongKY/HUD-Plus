@@ -28,7 +28,7 @@ $remote = $remote.Replace('PROBE_BYTES', [string]$bytes).Replace([string][char]1
 $command = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; esac; exec "$@" /bin/ksh -c ' +
     ("'" + $remote.Replace("'", "'\''") + "'")
 $argsForSsh = @('-T', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=ask',
-    '-o', 'HostKeyAlgorithms=+ssh-rsa', "root@$HeadUnit",
+    '-o', 'HostKeyAlgorithms=+ssh-rsa', '-o', 'MACs=+hmac-sha1', "root@$HeadUnit",
     ('"' + $command.Replace('"', '\"') + '"'))
 Write-Host 'Keep the car parked. Turn the factory HUD on and cancel BMW and phone navigation.'
 Write-Host "Connecting to $HeadUnit for an ImageGetSize scan of the HUD terminals."

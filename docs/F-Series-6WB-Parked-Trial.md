@@ -9,6 +9,6 @@ This experimental ENET package uploads a temporary worker that draws the stock F
 
 The worker requires Park, zero speed, and idle navigation. It checks the four measured surfaces on terminal 82/00 before drawing. If 82/02 registers or the dimensions differ, it stops before drawing and the included diagnostic can collect terminal sizes. The run ends after 25 seconds by default. If the overlay remains after a lost connection, reboot iDrive while parked.
 
-The launcher supports the older NBT Evo SSH host key on the ENET connection. If prompted, verify the head unit's fingerprint before accepting it. An SSH error with exit code 255 should be diagnosed from the SSH log.
+The launcher and diagnostic support the older NBT Evo SSH host key and message authentication code for their ENET connections. If prompted, verify the head unit's fingerprint before accepting it. If SSH exits with code 255, check the SSH log. A `no matching MAC found` message occurs before the password prompt.
 
 Share the model year, NBT Evo firmware, whether the cluster is a retrofit, and the log in `logs`. Review the log before posting it publicly. The two Bosch firmware families displayed this bitmap layout in HMIEmu. The actual iDrive worker and windshield projection need the parked-car test.

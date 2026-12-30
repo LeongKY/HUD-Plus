@@ -55,7 +55,7 @@ $remote = $remote.Replace('TRIAL_BYTES', [string]$workerSize).
 $command = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; esac; exec "$@" /bin/ksh -c ' +
     ("'" + $remote.Replace("'", "'\''") + "'")
 $argsForSsh = @('-T', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=ask',
-    '-o', 'HostKeyAlgorithms=+ssh-rsa', "root@$HeadUnit",
+    '-o', 'HostKeyAlgorithms=+ssh-rsa', '-o', 'MACs=+hmac-sha1', "root@$HeadUnit",
     ('"' + $command.Replace('"', '\"') + '"'))
 Write-Host "Park with the factory HUD on, disconnect the phone and cancel navigation. The trial runs for up to $Seconds seconds."
 $process = Start-Process -FilePath $ssh -ArgumentList $argsForSsh -NoNewWindow -Wait -PassThru `
