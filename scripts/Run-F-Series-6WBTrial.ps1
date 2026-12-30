@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $worker = Join-Path $PSScriptRoot 'hudplus-6wb-trial.so'
 $workerSize = (Get-Item -LiteralPath $worker).Length
-$ssh = (Get-Command ssh.exe -CommandType Application).Source
+$ssh = (Get-Command ssh.exe -CommandType Application | Select-Object -First 1).Source
 $logs = Join-Path $PSScriptRoot 'logs'
 [void](New-Item -ItemType Directory -Force -Path $logs)
 $run = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
@@ -18,7 +18,30 @@ $remote = @'
 set -eu
 umask 077
 P=/var/opt/hmi/data/ID5/Plugins/HUDPlus6WB
-test -r "$P/HUDPlus6WB.manifest" || { echo 'Install the 6WB plugin and reboot iDrive first.'; exit 2; }
+stop_trial() {
+    cat >/dev/null
+    echo "$1"
+    exit "$2"
+}
+if [ ! -d /var/opt/hmi/data/ID5/Plugins ]; then
+    stop_trial 'The ID5 Plugins directory is unavailable. Check the head unit and SSH target.' 43
+fi
+if [ ! -e "$P" ] && [ ! -L "$P" ]; then
+    for app in HUDPlus HUDPlusF34 HUDPlusG30 ShiftLight; do
+        if [ -e "/var/opt/hmi/data/ID5/Plugins/$app" ]; then
+            stop_trial "Existing $app installation detected. Use its own uninstaller before switching to this standalone trial. Nothing changed." 43
+        fi
+    done
+    stop_trial '6WB setup needed. No artwork sent.' 42
+fi
+if [ -L "$P" ] || ! grep -Fx '6WB-6WB-1' "$P/6wb-trial" >/dev/null 2>&1; then
+    stop_trial 'Unrecognized HUDPlus6WB folder. No changes made. Save the logs.' 43
+fi
+for file in HUDPlus6WB.manifest libHUDPlus6WB.so HUDPlus6WB.xml HUDPlus6WB_ALL_Images.zip; do
+    test -s "$P/$file" || stop_trial "Incomplete 6WB installation. Missing $file. Check Status before proceeding." 43
+done
+test ! -e "$P/disabled" || stop_trial 'The iDrive boot guard disabled this plugin. Save the Status log. Do not run the trial.' 43
+test -s /dev/shmem/hudplus-6wb-car || stop_trial '6WB installed, waiting for car data. Restart iDrive, wait for it to finish loading, then select S for Status.' 43
 test ! -e "$P/on" || { echo 'Turn HUD+ Enable off in iDrive before running the trial.'; exit 2; }
 if [ -r /dev/shmem/hudplus.pid ]; then
     pid=$(cat /dev/shmem/hudplus.pid)
@@ -65,6 +88,21 @@ $process = Start-Process -FilePath $ssh -ArgumentList $argsForSsh -NoNewWindow -
     -RedirectStandardInput $worker -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 if ((Get-Item -LiteralPath $stdout).Length) { Get-Content -LiteralPath $stdout }
 Write-Host "Trial log: $stdout"
+if ($process.ExitCode -eq 42 -and (Select-String -LiteralPath $stdout -Pattern '^6WB setup needed\.' -Quiet)) {
+    Write-Host 'The included 6WB plugin supplies Park, speed and navigation data. No separate F30 download is needed.'
+    Write-Host 'It stays installed until you select U in HUD-Plus-6WB.cmd.'
+    if ((Read-Host 'Install the bundled 6WB plugin now? Type Y to install or press Enter to cancel') -ne 'Y') {
+        Write-Host 'Cancelled. No plugin installed and no artwork sent.'
+        exit 0
+    }
+    & (Join-Path $PSScriptRoot '6WB.ps1') -Action Install -HeadUnit $HeadUnit
+    Write-Host 'Restart iDrive while parked, then open HUD-Plus-6WB.cmd and select S before R or T.'
+    exit 0
+}
+if ($process.ExitCode -eq 43) {
+    Write-Host "Trial stopped before drawing. See the message above and $stderr"
+    exit 1
+}
 if ($process.ExitCode -or !(Select-String -LiteralPath $stdout -Pattern '^6WB auto layout:' -Quiet)) {
     if ((Get-Item -LiteralPath $stderr).Length) { Get-Content -LiteralPath $stderr }
     Write-Host "SSH log: $stderr"

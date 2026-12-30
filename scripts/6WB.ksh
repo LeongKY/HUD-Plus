@@ -12,6 +12,10 @@ owned() {
         grep -Fx '6WB-6WB-1' "$P/6wb-trial" >/dev/null || fail 'No recognized 6WB parked plugin.'
 }
 if [ "$A" = Status ]; then
+    if [ ! -e "$P" ]; then
+        echo '6WB plugin not installed. Select I in HUD-Plus-6WB.cmd to install it, then restart iDrive.'
+        exit 0
+    fi
     owned
     echo '6WB plugin installed.'
     cat "$P/HUDPlus6WB.manifest"

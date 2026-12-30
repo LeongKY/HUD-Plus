@@ -4,7 +4,7 @@ param([ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9.-]*$')][string]$HeadUnit = '169.2
 $ErrorActionPreference = 'Stop'
 $probe = Join-Path $PSScriptRoot 'hudplus-f15-6wb-probe.so'
 $bytes = (Get-Item -LiteralPath $probe).Length
-$ssh = (Get-Command ssh.exe -CommandType Application).Source
+$ssh = (Get-Command ssh.exe -CommandType Application | Select-Object -First 1).Source
 $result = Join-Path $PSScriptRoot 'logs'
 [void](New-Item -ItemType Directory -Force -Path $result)
 $run = Get-Date -Format 'yyyyMMdd-HHmmss-fff'

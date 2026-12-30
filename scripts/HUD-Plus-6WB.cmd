@@ -1,6 +1,8 @@
 @echo off
 setlocal
-echo HUD Plus 6WB Auto - parked test only
+echo HUD Plus F30 / F15 / F34 6WB - standalone parked test v1.1.0-6wb.5
+echo First use: D to check terminals, I to install, restart iDrive, then S to check data.
+echo Already installed 6wb.4? Use S first. No reinstall is needed.
 choice /c DISRTUQ /m "[D]iagnostic [I]nstall [S]tatus [R]ev band [T]ry minimal [U]ninstall [Q]uit"
 if errorlevel 7 exit /b
 if errorlevel 6 goto remove

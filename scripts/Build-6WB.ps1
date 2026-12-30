@@ -2,7 +2,7 @@ $ErrorActionPreference='Stop'
 Set-Location (Split-Path $PSScriptRoot)
 & ./scripts/Build-F15HudPlus.ps1 -FSeries6WBTrial
 & ./scripts/Build-F15-6WBProbe.ps1
-$name='HUD-Plus-6WB-v1.1.0-6wb.4-Auto'
+$name='HUD-Plus-F30-F15-F34-6WB-v1.1.0-6wb.5-Standalone'
 $d=(New-Item -ItemType Directory -Force "out/$([guid]::NewGuid())/$name").FullName
 Copy-Item out/HUD-Plus-6WB-Auto-Diagnostic "$d/Diagnostic" -Recurse
 Copy-Item scripts/Run-F-Series-6WBTrial.*,scripts/HUD-Plus-6WB.cmd,docs/README.txt $d

@@ -2,7 +2,7 @@
 param([ValidateSet('Install','Status','Uninstall')][string]$Action='Status',
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9.-]*$')][string]$HeadUnit='169.254.199.99')
 $ErrorActionPreference='Stop'
-$ssh=(Get-Command ssh.exe -CommandType Application).Source
+$ssh=(Get-Command ssh.exe -CommandType Application | Select-Object -First 1).Source
 $logs=Join-Path $PSScriptRoot 'logs'
 [void](New-Item -ItemType Directory -Force -Path $logs)
 $run=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
