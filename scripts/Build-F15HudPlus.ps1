@@ -60,13 +60,13 @@ if (!$G30DataPlugin) {
     $worker = Join-Path $build 'hudplus-worker.so'
     & $ld @linkFlags -soname hudplus-worker.so -o $worker @objects $support (Join-Path $lib 'libsocket.so.3') (Join-Path $lib 'libc.so.3')
     if ($LASTEXITCODE) { throw 'HUD Plus worker link failed.' }
-    if ($ShiftLightPreview -or $F30LayoutPreview -or $RevBandRefreshTest -or $RevBandRecoveryTest -or $FSeries6WBTrial) {
+    if ($ShiftLightPreview -or $F30LayoutPreview -or $RevBandRefreshTest -or $RevBandRecoveryTest) {
         Get-FileHash -LiteralPath $worker
         return
     }
 }
 
-$pluginName = if ($G30DataPlugin) { 'libHUDPlusG30.so' } else { 'libHUDPlus.so' }
+$pluginName = if ($G30DataPlugin) { 'libHUDPlusG30.so' } else { 'libHUDPlusF34.so' }
 $plugin = Join-Path $build $pluginName
 $pluginObject = Join-Path $scratch 'hudplus_plugin.o'
 $cppFlags = $flags | Where-Object { $_ -ne '-std=gnu99' }

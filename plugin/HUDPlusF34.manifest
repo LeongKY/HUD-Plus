@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<plugin>
+  <name>HUDPlusF34</name>
+  <type>App</type>
+  <file>{pluginDir}/HUDPlusF34</file>
+  <config>
+    <autoStart>yes</autoStart>
+    <dependencies>
+      <pluginAppConnector>
+        <type>Etch</type>
+        <id>F34_CONNECTOR_ID</id>
+        <asyncCallbacks>yes</asyncCallbacks>
+      </pluginAppConnector>
+    </dependencies>
+    <parameters>
+      <DescFile>{pluginDir}/HUDPlusF34.xml</DescFile>
+      <ImageDBFile>{pluginDir}/HUDPlusF34_ALL_Images.zip</ImageDBFile>
+    </parameters>
+  </config>
+</plugin>
+

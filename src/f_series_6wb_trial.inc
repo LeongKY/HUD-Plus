@@ -6,7 +6,7 @@ static int trial_6wb_parked(struct sl_car *car)
 {
     char state[192], marker[2];
     int connecting;
-    if (g_stop || g_foreign || dsi_host_of(0x8202) || route_active() || f15_aa_session(&connecting) ||
+    if (g_stop || g_foreign || (g_hud && dsi_host_of(HUD_KEY) != g_hud) || route_active() || f15_aa_session(&connecting) ||
         read_small("/dev/shmem/nbt-aad-kombi-nav.shown", marker, sizeof marker) >= 0 ||
         read_small(SLP_CAR, state, sizeof state) <= 0)
         return 0;
@@ -24,20 +24,20 @@ static int trial_6wb_size(u8 handle, unsigned width, unsigned height)
         g_scan_n = 0;
         SL_BARRIER();
         g_scan_on = 1;
-        if (dsi_send_tx(g_hud, 0x82, 0, 0xC04, HUD_OP_CALL, payload, length, 0))
+        if (dsi_send_tx(g_hud, 0x82, 2, 0xC04, HUD_OP_CALL, payload, length, 0))
             continue;
         sent = now_us();
         while (now_us() - sent < 550000u && !g_stop) {
             for (i = 0; i < g_scan_n && i < SCAN_MAX; ++i) {
                 const struct scan_ans *answer = &g_scan[i];
-                if (answer->inst == 0 && answer->op == HUD_OP_RESULTACK &&
+                if (answer->inst == 2 && answer->op == HUD_OP_RESULTACK &&
                     (answer->len == 6 || answer->len == 7) &&
                     answer->p[0] == 0 && answer->p[1] == handle) {
                     unsigned offset = answer->len - 4;
                     unsigned w = answer->p[offset] * 256u + answer->p[offset + 1];
                     unsigned h = answer->p[offset + 2] * 256u + answer->p[offset + 3];
                     g_scan_on = 0;
-                    OUTF("6WB size 82/00 handle 0x%02x: %u x %u (%u-byte reply)\n",
+                    OUTF("6WB size 82/02 handle 0x%02x: %u x %u (%u-byte reply)\n",
                          (unsigned)handle, w, h, (unsigned)answer->len);
                     return w == width && h == height;
                 }
@@ -46,7 +46,7 @@ static int trial_6wb_size(u8 handle, unsigned width, unsigned height)
         }
     }
     g_scan_on = 0;
-    OUTF("6WB size 82/00 handle 0x%02x: no usable reply\n", (unsigned)handle);
+    OUTF("6WB size 82/02 handle 0x%02x: no usable reply\n", (unsigned)handle);
     return 0;
 }
 
@@ -58,7 +58,7 @@ static int trial_6wb_surface(u8 handle, int visibility)
     else
         hud_vis(&call, handle, visibility);
     note_sent(&call);
-    if (!dsi_up() || dsi_send_tx(g_hud, 0x82, 0, call.fkt, HUD_OP_CALL, call.p, call.n, 0))
+    if (!dsi_up() || dsi_send_tx(g_hud, 0x82, 2, call.fkt, HUD_OP_CALL, call.p, call.n, 0))
         return 0;
     usleep(65000);
     return 1;
@@ -78,15 +78,15 @@ static int run_6wb_layout_trial(void)
     if (start_client(1)) return 3;
     if (!hud_is_free("6WB parked layout trial"))
         goto finish;
-    if (dsi_host_of(0x8202)) {
-        out("Separate terminal 82/02 is registered. This trial has no verified slot for that terminal. No artwork sent.\n");
+    if (!g_hud || dsi_host_of(HUD_KEY) != g_hud) {
+        out("F34 HUD terminal 82/02 unavailable. No artwork sent.\n");
         goto finish;
     }
     if (!trial_6wb_size(TRIAL_6WB_FRAME, 252, 116) ||
         !trial_6wb_size(TRIAL_6WB_SLOT, 250, 116) ||
         !trial_6wb_size(0x14, 250, 116) ||
         !trial_6wb_size(0x17, 250, 116)) {
-        out("The cluster did not match the Bosch 6WB layout measured in HMIEmu. No artwork sent.\n");
+        out("Terminal 82/02 did not match the Bosch 6WB layout measured in HMIEmu. No artwork sent.\n");
         goto finish;
     }
     g_bmp_hdr[0] = 0x81;
@@ -131,7 +131,7 @@ static int run_6wb_layout_trial(void)
             failed = 1;
             break;
         }
-        OUTF("6WB F30 layout: %d RPM, P, %s, %s, navigation idle\n", rpm, mode,
+        OUTF("6WB F34 layout: %d RPM, P, %s, %s, navigation idle\n", rpm, mode,
              minimal ? "Minimal" : "Rev band");
         drew = 1;
         previous_frame = now_us();

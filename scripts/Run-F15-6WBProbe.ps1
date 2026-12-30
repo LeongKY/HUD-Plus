@@ -8,21 +8,21 @@ $ssh = (Get-Command ssh.exe -CommandType Application).Source
 $result = Join-Path $PSScriptRoot 'logs'
 [void](New-Item -ItemType Directory -Force -Path $result)
 $run = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
-$stdout = Join-Path $result "$run-f15-6wb.log"
+$stdout = Join-Path $result "$run-f34-6wb.log"
 $stderr = Join-Path $result "$run-ssh.log"
 $remote = @'
 set -eu
 umask 077
 R=/var/opt/hudplus-f15-6wb-probe.$$
 mkdir "$R"
-cleanup() { rm -f "$R/probe.so"; rmdir "$R"; }
+cleanup() { rm -f "$R/probe.so"; rm -R "$R"; }
 trap cleanup 0
 trap 'exit 130' 1 2 15
 cat > "$R/probe.so"
 test "$(wc -c < "$R/probe.so")" -eq PROBE_BYTES
-export LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib
+export LD_LIBRARY_PATH=/opt/hmi/lib:/opt/hmi/otf:/boot/lib:/lib:/usr/lib:/opt/sys/lib:/opt/car/lib:/fs/sda0/lib
 export DSI_IP_ADDRESS=160.48.199.254 DSI_APS_PARTITION_NAME=interaction
-LD_PRELOAD="$R/probe.so" /bin/cat </dev/null
+LD_PRELOAD="$R/probe.so:/fs/sda0/lib/libsocket.so.3" /bin/cat </dev/null
 '@
 $remote = $remote.Replace('PROBE_BYTES', [string]$bytes).Replace([string][char]13, '')
 $command = 'case $(uname -n) in hu-jacinto*) set -- on -f hu-omap;; *) set --;; esac; exec "$@" /bin/ksh -c ' +

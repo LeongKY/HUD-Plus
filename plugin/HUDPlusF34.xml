@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HUD Plus settings under My Vehicle. Backend: libHUDPlus.so (src/hudplus_plugin.cpp); ids in
+     src/hudplus_plugin_ids.h, checked by tests/test_plugin.py. Lists without positions, like BoostDeck's and ShiftDeck's
+     sub-menus; radio buttons like st1ng's CarPlay menu. No "Only in manual mode" row: this car reports
+     no gearbox mode to iDrive (driving.gear 5 and driving.shiftIndicator 0 in D, S and M1; nothing on MOST), 2026-11-19. Shift points up to 6,500: above it the car holds
+     revs and cuts power before orange can be acted on (test car, 2026-11-19). -->
+<pluginApps>
+  <pluginApp applicationType="VehicleInformation" applicationWeight="212" text="HUD Plus F34">
+    <entryButton id="1" action="10">
+      <properties><property id="23" value="2" /></properties>
+    </entryButton>
+    <actions>
+      <hmiAction id="10" target="100" />
+      <raAction id="21" />
+      <hmiAction id="22" target="200" />
+      <raAction id="23" />
+      <hmiAction id="24" target="300" />
+      <raAction id="25" />
+      <raAction id="26" />
+      <raAction id="27" />
+      <raAction id="28" />
+      <hmiAction id="29" target="400" />
+      <raAction id="30" />
+      <raAction id="31" />
+      <raAction id="32" />
+      <raAction id="33" />
+      <raAction id="34" />
+      <raAction id="35" />
+      <raAction id="36" />
+      <raAction id="37" />
+      <raAction id="38" />
+      <raAction id="39" />
+      <raAction id="40" />
+      <raAction id="41" />
+      <raAction id="42" />
+      <raAction id="43" />
+      <raAction id="44" />
+      <raAction id="45" />
+      <raAction id="46" />
+      <raAction id="47" />
+      <raAction id="48" />
+      <raAction id="49" />
+      <hmiAction id="50" target="500" />
+      <raAction id="90" />
+      <raAction id="91" />
+      <raAction id="92" />
+      <raAction id="93" />
+      <raAction id="94" />
+    </actions>
+    <models>
+      <raBoolModel id="51" />
+      <raBoolModel id="53" />
+      <raBoolModel id="55" />
+      <raBoolModel id="56" />
+      <raBoolModel id="57" />
+      <raBoolModel id="58" />
+      <raBoolModel id="61" />
+      <raBoolModel id="62" />
+      <raBoolModel id="63" />
+      <raBoolModel id="64" />
+      <raBoolModel id="65" />
+      <raBoolModel id="66" />
+      <raBoolModel id="67" />
+      <raBoolModel id="68" />
+      <raBoolModel id="69" />
+      <raBoolModel id="70" />
+      <raBoolModel id="71" />
+      <raBoolModel id="72" />
+      <raBoolModel id="73" />
+      <raBoolModel id="74" />
+      <raBoolModel id="75" />
+      <raBoolModel id="76" />
+      <raBoolModel id="77" />
+      <raBoolModel id="78" />
+      <raBoolModel id="79" />
+      <imageIdModel id="80" imageId="55001" />
+      <imageIdModel id="81" imageId="55002" />
+      <raBoolModel id="95" />
+      <raBoolModel id="96" />
+      <raBoolModel id="97" />
+      <raBoolModel id="98" />
+      <raBoolModel id="99" />
+    </models>
+    <hmiStates>
+      <hmiState id="100" text="HUD Plus F34">
+        <components>
+          <checkbox id="151" action="21" model="51" text="PC trial only" />
+          <checkbox id="159" action="27" model="57" text="Shift Indicator" />
+          <button id="152" action="22" text="Shift point" />
+          <button id="154" action="29" text="HUD Style" />
+          <button id="180" action="50" text="Rev bar range" />
+          <checkbox id="153" action="23" model="53" text="Only in SPORT and SPORT+" />
+          <checkbox id="160" action="28" model="58" text="Night mode" />
+          <button id="157" action="24" text="About" />
+          <label id="158" text="F34 parked test 1">
+            <properties><property id="2" value="false" /></properties>
+          </label>
+        </components>
+      </hmiState>
+      <hmiState id="200" parentId="100" text="Shift point">
+        <components>
+          <radiobutton id="168" action="38" model="68" text="2,000 rpm" />
+          <radiobutton id="169" action="39" model="69" text="2,250 rpm" />
+          <radiobutton id="170" action="40" model="70" text="2,500 rpm" />
+          <radiobutton id="171" action="41" model="71" text="2,750 rpm" />
+          <radiobutton id="172" action="42" model="72" text="3,000 rpm" />
+          <radiobutton id="173" action="43" model="73" text="3,250 rpm" />
+          <radiobutton id="174" action="44" model="74" text="3,500 rpm" />
+          <radiobutton id="175" action="45" model="75" text="3,750 rpm" />
+          <radiobutton id="176" action="46" model="76" text="4,000 rpm" />
+          <radiobutton id="177" action="47" model="77" text="4,250 rpm" />
+          <radiobutton id="178" action="48" model="78" text="4,500 rpm" />
+          <radiobutton id="179" action="49" model="79" text="4,750 rpm" />
+          <radiobutton id="161" action="31" model="61" text="5,000 rpm" />
+          <radiobutton id="162" action="32" model="62" text="5,250 rpm" />
+          <radiobutton id="163" action="33" model="63" text="5,500 rpm" />
+          <radiobutton id="164" action="34" model="64" text="5,750 rpm" />
+          <radiobutton id="165" action="35" model="65" text="6,000 rpm" />
+          <radiobutton id="166" action="36" model="66" text="6,250 rpm" />
+          <radiobutton id="167" action="37" model="67" text="6,500 rpm" />
+        </components>
+      </hmiState>
+      <hmiState id="300" parentId="100" text="About">
+        <properties><property id="24" value="3" /></properties>
+        <components>
+          <label id="301" text="HUD Plus for BMW ID6">
+            <properties><property id="2" value="false" /></properties>
+          </label>
+          <label id="305" text="Developed by LeongKY">
+            <properties><property id="2" value="false" /></properties>
+          </label>
+        </components>
+      </hmiState>
+      <hmiState id="400" parentId="100" text="HUD Style">
+        <components>
+          <!-- 1440 px row: 48 px margins, 432 px tiles, 24 px gaps. Columns start at 48, 504, and 960. -->
+          <button id="155" action="25" text=" ">
+            <properties>
+              <property id="9" value="432" />
+              <property id="10" value="260" />
+              <property id="20" value="48" />
+              <property id="21" value="64" />
+            </properties>
+          </button>
+          <image id="401" model="80">
+            <properties>
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+              <property id="9" value="352" />
+              <property id="10" value="136" />
+              <property id="20" value="88" />
+              <property id="21" value="92" />
+            </properties>
+          </image>
+          <label id="402" text="Rev band">
+            <properties>
+              <property id="2" value="false" />
+              <property id="9" value="432" />
+              <property id="10" value="64" />
+              <property id="17" value="4" />
+              <property id="20" value="48" />
+              <property id="21" value="242" />
+            </properties>
+          </label>
+          <button id="403" action="30" text=" ">
+            <properties>
+              <property id="9" value="432" />
+              <property id="10" value="260" />
+              <property id="20" value="504" />
+              <property id="21" value="64" />
+            </properties>
+          </button>
+          <image id="404" model="81">
+            <properties>
+              <property id="2" value="false" />
+              <property id="3" value="true" />
+              <property id="9" value="352" />
+              <property id="10" value="136" />
+              <property id="20" value="544" />
+              <property id="21" value="92" />
+            </properties>
+          </image>
+          <label id="405" text="Minimal">
+            <properties>
+              <property id="2" value="false" />
+              <property id="9" value="432" />
+              <property id="10" value="64" />
+              <property id="17" value="4" />
+              <property id="20" value="504" />
+              <property id="21" value="242" />
+            </properties>
+          </label>
+        </components>
+      </hmiState>
+      <hmiState id="500" parentId="100" text="Rev bar range">
+        <components>
+          <radiobutton id="501" action="90" model="95" text="4,000 rpm" />
+          <radiobutton id="502" action="91" model="96" text="5,000 rpm" />
+          <radiobutton id="503" action="92" model="97" text="6,000 rpm" />
+          <radiobutton id="504" action="93" model="98" text="7,000 rpm" />
+          <radiobutton id="505" action="94" model="99" text="8,000 rpm" />
+        </components>
+      </hmiState>
+    </hmiStates>
+  </pluginApp>
+</pluginApps>
+

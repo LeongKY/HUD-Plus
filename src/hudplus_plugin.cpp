@@ -251,7 +251,7 @@ int rpmIdOffset(int k) {
 }
 
 void loadSettings() {
-  g_on = flagGet(SLP_F_ON);
+  g_on = false;
   g_sport = flagGet(SLP_F_SPORT);
   g_manual = flagGet(SLP_F_MANUAL);
   g_revMaxRpm = slp_rev_max(readInt(SLP_F_REV_MAX, SLP_REV_MAX_DEFAULT));
@@ -299,7 +299,7 @@ char g_envDir[] = "SL_DIR=" SLP_DIR;
 char g_envPre[] = "LD_PRELOAD=" SLP_DIR "/" SLP_F_WORKER;
 char g_argCat[] = "cat";
 
-void workerStart(const char *why) {
+void workerStart(const char *why) { return;
   char b[200];
 #ifdef HUDPLUS_G30_CDS
   int pid = g_child;
@@ -350,7 +350,7 @@ void workerStart(const char *why) {
   logLine(b);
 }
 
-void workerStop(const char *why) {
+void workerStop(const char *why) { return;
   char b[120];
 #ifdef HUDPLUS_G30_CDS
   const int pid = g_child;
@@ -365,7 +365,7 @@ void workerStop(const char *why) {
 
 // ---- menu handlers ---------------------------------------------------------------------------------------------------
 bool onOn(void *, const bmw::Parcel &) {
-  g_on = !g_on;
+  g_app->updateModel(SLP_MODEL_ON, false); return true;
   flagSet(SLP_F_ON, g_on);
   g_app->updateModel(SLP_MODEL_ON, g_on);
   logLine(g_on ? "menu: HUD Plus on" : "menu: HUD Plus off");
@@ -974,7 +974,7 @@ extern "C" void HUDPlus_destroy(void *app) {
     workerStop("iDrive plugin shutdown");
     unlink(G30_CDS_PATH);
 #endif
-    g_app = 0;
+    unlink(SLP_CAR); g_app = 0;
   }
 }
 
@@ -990,6 +990,6 @@ __attribute__((used, visibility("default"))) struct pai pluginAppInfo = {
 #ifdef HUDPLUS_G30_CDS
   1, "HUD Plus G30", "hudplus-g30", 1, (void *)HUDPlus_create, (void *)HUDPlus_destroy
 #else
-  1, "HUD Plus", "hudplus", 1, (void *)HUDPlus_create, (void *)HUDPlus_destroy
+  1, "HUD Plus F34", "hudplus-f34", 1, (void *)HUDPlus_create, (void *)HUDPlus_destroy
 #endif
 };

@@ -55,7 +55,7 @@
 #ifdef HUDPLUS_G30_CDS
 #define SLP_DIR G30_INSTALL_DIR
 #else
-#define SLP_DIR "/var/opt/hmi/data/ID5/Plugins/HUDPlus"
+#define SLP_DIR "/var/opt/hmi/data/ID5/Plugins/HUDPlusF34"
 #endif
 #define SLP_F_ON "on"                /* exists: the shift indicator runs */
 #define SLP_F_SHIFT_INDICATOR_OFF "shift-indicator-off"
@@ -74,7 +74,7 @@
 #define SLP_F_WORKER "hudplus-worker.so" /* out/libhudplus.so (a name the HMI's plugin loader cannot mix up) */
 
 /* in RAM (/dev/shmem: gone at a reboot) */
-#define SLP_CAR "/dev/shmem/hudplus-car" /* car data: mode, mode35up, gear, shift, nav, pwf, speed, daynight */
+#define SLP_CAR "/dev/shmem/hudplus-f34-car" /* car data: mode, mode35up, gear, shift, nav, pwf, speed, daynight */
 #define SLP_PID "/dev/shmem/hudplus.pid"     /* the worker's pid */
 #define SLP_ASIDE "/dev/shmem/hudplus-aside" /* exists while the worker leaves the HUD to another client */
 #ifdef HUDPLUS_G30_CDS
